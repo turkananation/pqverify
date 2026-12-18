@@ -1,0 +1,33 @@
+[package]
+name = "pqverify-acvp"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/pqverify-acvp"
+readme.workspace = true
+keywords = ["post-quantum", "acvp", "verification", "testing", "json"]
+categories = ["cryptography", "development-tools::testing"]
+description = "Host-side ACVP/KAT JSON parsing, validation, dispatch, and reporting for PQVerify."
+
+[lib]
+name = "pqverify_acvp"
+path = "src/lib.rs"
+
+[features]
+default = ["ml-kem-adapter", "ml-dsa-adapter"]
+ml-kem-adapter = []
+ml-dsa-adapter = []
+
+[dependencies]
+pqverify-primitives.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+pqverify-core.workspace = true
+
+[lints]
+workspace = true

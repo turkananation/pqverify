@@ -1,0 +1,13 @@
+{
+  "vsId": 3001,
+  "algorithm": "ML-KEM",
+  "testGroups": [
+    {
+      "tgId": 1,
+      "operation": "ML-KEM-NTT",
+      "tests": [
+        {"tcId": 1, "input": "00", "output": "00"}
+      ]
+    }
+  ]
+}

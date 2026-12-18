@@ -1,0 +1,29 @@
+[package]
+name = "pqverify-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "=0.4.13"
+pqverify-acvp = { path = "../crates/pqverify-acvp" }
+pqverify-ffi = { path = "../crates/pqverify-ffi" }
+
+[[bin]]
+name = "acvp_json"
+path = "fuzz_targets/acvp_json.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "ffi_buffers"
+path = "fuzz_targets/ffi_buffers.rs"
+test = false
+doc = false
+bench = false
+
+[workspace]

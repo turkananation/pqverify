@@ -1,0 +1,17 @@
+{
+  "vsId": 2001,
+  "algorithm": "LMS/XMSS",
+  "revision": "DISPATCH-ONLY",
+  "testGroups": [
+    {
+      "tgId": 1,
+      "operation": "LMS-sign",
+      "tests": [
+        {
+          "tcId": 1,
+          "note": "parser/dispatch skeleton; typed Unsupported expected"
+        }
+      ]
+    }
+  ]
+}

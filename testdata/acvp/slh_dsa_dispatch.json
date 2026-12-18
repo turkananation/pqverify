@@ -1,0 +1,17 @@
+{
+  "vsId": 2001,
+  "algorithm": "SLH-DSA",
+  "revision": "DISPATCH-ONLY",
+  "testGroups": [
+    {
+      "tgId": 1,
+      "operation": "SLH-DSA-keyGen",
+      "tests": [
+        {
+          "tcId": 1,
+          "note": "parser/dispatch skeleton; typed Unsupported expected"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,30 @@
+name: Feature request
+description: Propose a primitive, ACVP adapter, or ABI addition
+labels: ["enhancement"]
+body:
+  - type: input
+    id: crate
+    attributes:
+      label: Target crate
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+    validations:
+      required: true
+  - type: checkboxes
+    id: scope
+    attributes:
+      label: Scope
+      options:
+        - label: This requires an ABI change (interface-control update)
+        - label: This adds a new unsafe boundary (ADR required)
+        - label: This changes constant-time or secret-handling behavior
