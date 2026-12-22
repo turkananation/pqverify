@@ -1,0 +1,24 @@
+[package]
+name = "pqverify-cosim"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/pqverify-cosim"
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+description = "Host-side co-simulation transports for PQVerify: trace sources, Verilator trace files, and first-mismatch reports."
+
+[lib]
+name = "pqverify_cosim"
+path = "src/lib.rs"
+
+[dependencies]
+pqverify-trace.workspace = true
+
+[lints]
+workspace = true

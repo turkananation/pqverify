@@ -22,6 +22,11 @@ pqverify-primitives.workspace = true
 pqcore-hash = { path = "../../../pqcore/crates/core/pqcore-hash" }
 pqcore-math = { path = "../../../pqcore/crates/core/pqcore-math" }
 pqcore-mldsa = { path = "../../../pqcore/crates/algos/pqcore-mldsa" }
+pqcore-mlkem = { path = "../../../pqcore/crates/algos/pqcore-mlkem" }
+pqcore-secret = { path = "../../../pqcore/crates/secret/pqcore-secret" }
+pqcore-slhdsa = { path = "../../../pqcore/crates/algos/pqcore-slhdsa" }
+pqcore-lms = { path = "../../../pqcore/crates/algos/pqcore-lms" }
+pqcore-xmss = { path = "../../../pqcore/crates/algos/pqcore-xmss" }
 
 [lints]
 workspace = true

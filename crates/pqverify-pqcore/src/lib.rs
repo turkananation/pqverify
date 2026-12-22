@@ -11,6 +11,12 @@
 //! - [`ntt`]: ML-KEM NTT/INTT against `pqcore-math`, and ML-DSA NTT/INTT
 //!   against `pqcore-mldsa`.
 //! - [`sampling`]: ML-DSA `RejNTTPoly` against `pqcore-mldsa`.
+//! - [`mlkem`]: ML-KEM deterministic keygen layout, encapsulation KDF,
+//!   decapsulation, and implicit rejection against `pqcore-mlkem`.
+//! - [`slhdsa`]: SLH-DSA address encoding against `pqcore-slhdsa`.
+//! - [`xmss`]: XMSS domain hashing, `base_w`, WOTS+ message digits, and
+//!   WOTS+ chain steps against `pqcore-xmss`.
+//! - [`lms`]: LMS hash over concatenated parts against `pqcore-lms`.
 //!
 //! # Representation notes and limitations
 //!
@@ -24,6 +30,12 @@
 //! PQCore keeps its ML-KEM `SampleNTT` rejection sampler private inside the
 //! `pqcore-mlkem` engine, so no ML-KEM sampler comparison is possible from
 //! public APIs. Only the public ML-DSA `rej_ntt_poly` sampler is compared.
+//!
+//! PQVerify has no complete ML-KEM KEM, SLH-DSA, LMS, or XMSS implementation.
+//! The comparisons above therefore target the public KDF, encoding, and hash
+//! boundaries of those algorithms instead of full signature or KEM outputs.
+//! SHA-256-based LMS/XMSS paths are not comparable because PQVerify has only
+//! Keccak primitives.
 //!
 //! The crate contains no allocation, no unsafe code, and no panics on
 //! validated inputs.
@@ -44,7 +56,11 @@
 extern crate std;
 
 pub mod hash;
+pub mod lms;
+pub mod mlkem;
 pub mod ntt;
 pub mod sampling;
+pub mod slhdsa;
+pub mod xmss;
 
 pub use pqverify_primitives::{Error, ErrorCode, Result};

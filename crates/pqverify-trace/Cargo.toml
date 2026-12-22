@@ -1,0 +1,25 @@
+[package]
+name = "pqverify-trace"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/pqverify-trace"
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+description = "Fixed-width trace records, chained SHA3-256 transcripts, and first-mismatch comparison for the PQVerify golden model."
+
+[lib]
+name = "pqverify_trace"
+path = "src/lib.rs"
+
+[dependencies]
+pqverify-core.workspace = true
+pqverify-primitives.workspace = true
+
+[lints]
+workspace = true

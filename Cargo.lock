@@ -73,6 +73,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
 
 [[package]]
+name = "pqcore-abi"
+version = "0.1.0"
+
+[[package]]
 name = "pqcore-ct"
 version = "0.1.0"
 
@@ -81,6 +85,17 @@ name = "pqcore-hash"
 version = "0.1.0"
 dependencies = [
  "pqcore-ct",
+ "pqcore-secret",
+ "pqcore-types",
+]
+
+[[package]]
+name = "pqcore-lms"
+version = "0.1.0"
+dependencies = [
+ "pqcore-abi",
+ "pqcore-ct",
+ "pqcore-hash",
  "pqcore-secret",
  "pqcore-types",
 ]
@@ -104,6 +119,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "pqcore-mlkem"
+version = "0.1.0"
+dependencies = [
+ "pqcore-ct",
+ "pqcore-hash",
+ "pqcore-math",
+ "pqcore-secret",
+ "pqcore-types",
+]
+
+[[package]]
 name = "pqcore-secret"
 version = "0.1.0"
 dependencies = [
@@ -111,8 +137,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "pqcore-slhdsa"
+version = "0.1.0"
+dependencies = [
+ "pqcore-ct",
+ "pqcore-hash",
+ "pqcore-secret",
+ "pqcore-types",
+]
+
+[[package]]
 name = "pqcore-types"
 version = "0.1.0"
+
+[[package]]
+name = "pqcore-xmss"
+version = "0.1.0"
+dependencies = [
+ "pqcore-abi",
+ "pqcore-ct",
+ "pqcore-hash",
+ "pqcore-secret",
+ "pqcore-types",
+]
 
 [[package]]
 name = "pqverify-acvp"
@@ -132,6 +179,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "pqverify-cosim"
+version = "0.1.0"
+dependencies = [
+ "pqverify-trace",
+]
+
+[[package]]
 name = "pqverify-ffi"
 version = "0.1.0"
 dependencies = [
@@ -144,8 +198,13 @@ name = "pqverify-pqcore"
 version = "0.1.0"
 dependencies = [
  "pqcore-hash",
+ "pqcore-lms",
  "pqcore-math",
  "pqcore-mldsa",
+ "pqcore-mlkem",
+ "pqcore-secret",
+ "pqcore-slhdsa",
+ "pqcore-xmss",
  "pqverify-primitives",
 ]
 
@@ -156,6 +215,14 @@ dependencies = [
  "sha3",
  "subtle",
  "zeroize",
+]
+
+[[package]]
+name = "pqverify-trace"
+version = "0.1.0"
+dependencies = [
+ "pqverify-core",
+ "pqverify-primitives",
 ]
 
 [[package]]

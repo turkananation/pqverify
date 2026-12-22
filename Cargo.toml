@@ -2,9 +2,11 @@
 members = [
     "crates/pqverify-primitives",
     "crates/pqverify-core",
+    "crates/pqverify-trace",
     "crates/pqverify-acvp",
     "crates/pqverify-ffi",
     "crates/pqverify-pqcore",
+    "crates/pqverify-cosim",
 ]
 exclude = ["fuzz"]
 resolver = "3"
@@ -25,6 +27,7 @@ categories = ["cryptography", "no-std", "embedded"]
 [workspace.dependencies]
 pqverify-primitives = { path = "crates/pqverify-primitives", version = "=0.1.0" }
 pqverify-core = { path = "crates/pqverify-core", version = "=0.1.0" }
+pqverify-trace = { path = "crates/pqverify-trace", version = "=0.1.0" }
 zeroize = { version = "=1.9.2", default-features = false }
 subtle = { version = "=2.6.1", default-features = false }
 sha3 = { version = "=0.12.0", default-features = false }
