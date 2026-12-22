@@ -73,6 +73,48 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
 
 [[package]]
+name = "pqcore-ct"
+version = "0.1.0"
+
+[[package]]
+name = "pqcore-hash"
+version = "0.1.0"
+dependencies = [
+ "pqcore-ct",
+ "pqcore-secret",
+ "pqcore-types",
+]
+
+[[package]]
+name = "pqcore-math"
+version = "0.1.0"
+dependencies = [
+ "pqcore-ct",
+ "pqcore-types",
+]
+
+[[package]]
+name = "pqcore-mldsa"
+version = "0.1.0"
+dependencies = [
+ "pqcore-ct",
+ "pqcore-hash",
+ "pqcore-secret",
+ "pqcore-types",
+]
+
+[[package]]
+name = "pqcore-secret"
+version = "0.1.0"
+dependencies = [
+ "pqcore-ct",
+]
+
+[[package]]
+name = "pqcore-types"
+version = "0.1.0"
+
+[[package]]
 name = "pqverify-acvp"
 version = "0.1.0"
 dependencies = [
@@ -94,6 +136,16 @@ name = "pqverify-ffi"
 version = "0.1.0"
 dependencies = [
  "pqverify-core",
+ "pqverify-primitives",
+]
+
+[[package]]
+name = "pqverify-pqcore"
+version = "0.1.0"
+dependencies = [
+ "pqcore-hash",
+ "pqcore-math",
+ "pqcore-mldsa",
  "pqverify-primitives",
 ]
 

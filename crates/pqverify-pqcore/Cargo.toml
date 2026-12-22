@@ -1,0 +1,27 @@
+[package]
+name = "pqverify-pqcore"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/pqverify-pqcore"
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+description = "Cross-implementation checks of PQVerify's golden model against the sibling PQCore checkout."
+
+[lib]
+name = "pqverify_pqcore"
+path = "src/lib.rs"
+
+[dependencies]
+pqverify-primitives.workspace = true
+pqcore-hash = { path = "../../../pqcore/crates/core/pqcore-hash" }
+pqcore-math = { path = "../../../pqcore/crates/core/pqcore-math" }
+pqcore-mldsa = { path = "../../../pqcore/crates/algos/pqcore-mldsa" }
+
+[lints]
+workspace = true

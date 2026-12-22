@@ -4,6 +4,7 @@ members = [
     "crates/pqverify-core",
     "crates/pqverify-acvp",
     "crates/pqverify-ffi",
+    "crates/pqverify-pqcore",
 ]
 exclude = ["fuzz"]
 resolver = "3"
