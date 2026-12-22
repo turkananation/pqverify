@@ -25,6 +25,12 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      - name: Check out PQCore sibling
+        run: |
+          root="$(dirname "$GITHUB_WORKSPACE")"
+          git clone https://github.com/turkananation/pqcore.git "$root/pqcore"
+          git -C "$root/pqcore" checkout --detach 61abde916d6c37750e78df271d414deb26e88c3e
+
       - name: Install pinned toolchain and target
         run: rustup show
 
@@ -87,6 +93,12 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      - name: Check out PQCore sibling
+        run: |
+          root="$(dirname "$GITHUB_WORKSPACE")"
+          git clone https://github.com/turkananation/pqcore.git "$root/pqcore"
+          git -C "$root/pqcore" checkout --detach 61abde916d6c37750e78df271d414deb26e88c3e
+
       - name: Install pinned Rust toolchain
         run: rustup show
 
@@ -107,6 +119,12 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Check out PQCore sibling
+        run: |
+          root="$(dirname "$GITHUB_WORKSPACE")"
+          git clone https://github.com/turkananation/pqcore.git "$root/pqcore"
+          git -C "$root/pqcore" checkout --detach 61abde916d6c37750e78df271d414deb26e88c3e
 
       - name: Install pinned Rust toolchain
         run: rustup show
