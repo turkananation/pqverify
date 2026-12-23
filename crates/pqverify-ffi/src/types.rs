@@ -3,6 +3,8 @@
 use pqverify_core::{Checkpoint, Digest, MismatchKind, PairOutcome, SessionSummary};
 use pqverify_primitives::{Error, Result};
 
+use crate::engine::Engine;
+
 /// Number of bytes in a checkpoint digest.
 pub const PQVERIFY_CHECKPOINT_DIGEST_BYTES: usize = 32;
 
@@ -64,6 +66,88 @@ impl PqverifyCheckpoint {
             self.sequence,
             Digest::from_bytes(self.digest),
         ))
+    }
+}
+
+/// C ABI trace record accepted by `pqverify_engine_push_trace_record`.
+///
+/// It is the same record `pqverify-trace` encodes: stage, sequence, kind, and
+/// a 32-byte digest. The core session compares stage, sequence, and digest;
+/// `kind` is carried for the host and does not affect the comparison.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct PqverifyTraceRecord {
+    /// Record stage identifier.
+    pub stage: u16,
+    /// Reserved explicit padding; must be zero.
+    pub reserved0: u16,
+    /// Record sequence number.
+    pub sequence: u32,
+    /// Record kind.
+    pub kind: u8,
+    /// Reserved explicit padding; must be zero.
+    pub reserved1: [u8; 3],
+    /// Record digest bytes.
+    pub digest: [u8; PQVERIFY_CHECKPOINT_DIGEST_BYTES],
+}
+
+impl PqverifyTraceRecord {
+    pub(crate) fn to_core(self) -> Result<Checkpoint> {
+        if self.reserved0 != 0 || self.reserved1 != [0_u8; 3] {
+            return Err(Error::invalid_argument(DETAIL_RESERVED_NONZERO));
+        }
+        Ok(Checkpoint::new(
+            self.stage,
+            self.sequence,
+            Digest::from_bytes(self.digest),
+        ))
+    }
+}
+
+/// Current first-mismatch state returned after a trace push.
+///
+/// This is a live view, not a final summary: it can be read after every
+/// record and reflects the latch exactly as `pqverify_engine_finish` would
+/// report it at that point.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct PqverifyTraceState {
+    /// Checkpoint pairs consumed so far.
+    pub pair_count: u32,
+    /// Non-zero when a mismatch was latched.
+    pub has_mismatch: u8,
+    /// One of the `PQVERIFY_MISMATCH_*` kind values.
+    pub mismatch_kind: u8,
+    /// Reserved explicit padding; always zero.
+    pub reserved0: u16,
+    /// Zero-based index of the first mismatch.
+    pub mismatch_index: u32,
+    /// Non-zero when one trace record is buffered awaiting its lockstep peer.
+    pub pending: u8,
+    /// Reserved explicit padding; always zero.
+    pub reserved1: [u8; 3],
+    /// Transcript digest over the observed side so far.
+    pub transcript_digest: [u8; PQVERIFY_CHECKPOINT_DIGEST_BYTES],
+}
+
+impl PqverifyTraceState {
+    pub(crate) fn from_engine(engine: &Engine) -> Self {
+        let mut state = Self {
+            pair_count: engine.pair_count(),
+            has_mismatch: 0,
+            mismatch_kind: PQVERIFY_MISMATCH_NONE,
+            reserved0: 0,
+            mismatch_index: 0,
+            pending: u8::from(engine.pending()),
+            reserved1: [0_u8; 3],
+            transcript_digest: engine.digest().into_bytes(),
+        };
+        if let Some(first) = engine.first_mismatch() {
+            state.has_mismatch = 1;
+            state.mismatch_kind = mismatch_kind_code(first.kind());
+            state.mismatch_index = first.index();
+        }
+        state
     }
 }
 
@@ -170,6 +254,26 @@ const _: () = {
     assert!(core::mem::offset_of!(PqverifySummary, expected_digest) == 24);
     assert!(core::mem::offset_of!(PqverifySummary, observed_digest) == 56);
     assert!(core::mem::offset_of!(PqverifySummary, transcript_digest) == 88);
+
+    assert!(core::mem::size_of::<PqverifyTraceRecord>() == 44);
+    assert!(core::mem::align_of::<PqverifyTraceRecord>() == 4);
+    assert!(core::mem::offset_of!(PqverifyTraceRecord, stage) == 0);
+    assert!(core::mem::offset_of!(PqverifyTraceRecord, reserved0) == 2);
+    assert!(core::mem::offset_of!(PqverifyTraceRecord, sequence) == 4);
+    assert!(core::mem::offset_of!(PqverifyTraceRecord, kind) == 8);
+    assert!(core::mem::offset_of!(PqverifyTraceRecord, reserved1) == 9);
+    assert!(core::mem::offset_of!(PqverifyTraceRecord, digest) == 12);
+
+    assert!(core::mem::size_of::<PqverifyTraceState>() == 48);
+    assert!(core::mem::align_of::<PqverifyTraceState>() == 4);
+    assert!(core::mem::offset_of!(PqverifyTraceState, pair_count) == 0);
+    assert!(core::mem::offset_of!(PqverifyTraceState, has_mismatch) == 4);
+    assert!(core::mem::offset_of!(PqverifyTraceState, mismatch_kind) == 5);
+    assert!(core::mem::offset_of!(PqverifyTraceState, reserved0) == 6);
+    assert!(core::mem::offset_of!(PqverifyTraceState, mismatch_index) == 8);
+    assert!(core::mem::offset_of!(PqverifyTraceState, pending) == 12);
+    assert!(core::mem::offset_of!(PqverifyTraceState, reserved1) == 13);
+    assert!(core::mem::offset_of!(PqverifyTraceState, transcript_digest) == 16);
 };
 
 const _: () = {

@@ -1,7 +1,7 @@
 //! Command-line parsing and the headless/interactive dispatch.
 
 use std::io::{self, IsTerminal, Write as _};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::app::App;
 use crate::headless::{render_json, render_plain};
@@ -23,8 +23,8 @@ pub struct Options {
     pub observed: Option<PathBuf>,
     /// `pqtrace` JSONL file.
     pub trace: Option<PathBuf>,
-    /// ACVP vector-set file.
-    pub acvp: Option<PathBuf>,
+    /// ACVP vector-set files, in command-line order.
+    pub acvp: Vec<PathBuf>,
     /// Force line-oriented output.
     pub plain: bool,
     /// Force JSON output.
@@ -45,7 +45,7 @@ impl Default for Options {
             golden: None,
             observed: None,
             trace: None,
-            acvp: None,
+            acvp: Vec::new(),
             plain: false,
             json: false,
             ascii: false,
@@ -79,7 +79,9 @@ pub fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Command, String>
             "--golden" => options.golden = Some(PathBuf::from(next_value(&mut args, &arg)?)),
             "--observed" => options.observed = Some(PathBuf::from(next_value(&mut args, &arg)?)),
             "--trace" => options.trace = Some(PathBuf::from(next_value(&mut args, &arg)?)),
-            "--acvp" => options.acvp = Some(PathBuf::from(next_value(&mut args, &arg)?)),
+            "--acvp" => options
+                .acvp
+                .push(PathBuf::from(next_value(&mut args, &arg)?)),
             "--export" => options.export = PathBuf::from(next_value(&mut args, &arg)?),
             "--capacity" => {
                 let value = next_value(&mut args, &arg)?;
@@ -104,10 +106,37 @@ pub fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Command, String>
     if options.golden.is_some() && options.trace.is_some() {
         return Err("choose either --golden/--observed or --trace".to_owned());
     }
+    if options.golden.as_deref() == Some(stdin_path())
+        && options.observed.as_deref() == Some(stdin_path())
+    {
+        return Err("--golden and --observed cannot both read standard input".to_owned());
+    }
+    if options.acvp.iter().any(|path| path == stdin_path()) {
+        return Err(
+            "--acvp reads files; standard input feeds --golden/--observed/--trace".to_owned(),
+        );
+    }
     if options.capacity == 0 {
         return Err("--capacity must be at least 1".to_owned());
     }
     Ok(Command::Run(options))
+}
+
+/// Returns the path that selects standard input.
+#[must_use]
+pub fn stdin_path() -> &'static Path {
+    Path::new("-")
+}
+
+fn reads_stdin(options: &Options) -> bool {
+    [
+        options.golden.as_deref(),
+        options.observed.as_deref(),
+        options.trace.as_deref(),
+    ]
+    .into_iter()
+    .flatten()
+    .any(|path| path == stdin_path())
 }
 
 fn next_value<I: Iterator<Item = String>>(args: &mut I, flag: &str) -> Result<String, String> {
@@ -119,6 +148,13 @@ fn next_value<I: Iterator<Item = String>>(args: &mut I, flag: &str) -> Result<St
 /// Codes: `0` clean, `1` mismatch/error, `2` usage or terminal failure.
 #[must_use]
 pub fn run(options: Options) -> i32 {
+    let interactive = io::stdout().is_terminal() && !options.plain && !options.json;
+    if interactive && reads_stdin(&options) {
+        eprintln!(
+            "pqverify-console: standard input cannot feed both the trace and the interactive keys; use --plain or --json"
+        );
+        return 2;
+    }
     let config = ReaderConfig {
         golden: options.golden.clone(),
         observed: options.observed.clone(),
@@ -126,7 +162,6 @@ pub fn run(options: Options) -> i32 {
         acvp: options.acvp.clone(),
     };
     let handle = spawn_reader(config, options.capacity);
-    let interactive = io::stdout().is_terminal() && !options.plain && !options.json;
     if interactive {
         let app = App::new(options.capacity);
         let theme = Theme::detect(options.no_color, options.ascii);
@@ -177,7 +212,7 @@ OPTIONS:
   --golden FILE     golden-side Verilator trace (needs --observed)
   --observed FILE   observed-side Verilator trace (needs --golden)
   --trace FILE      pqtrace v1 JSONL input
-  --acvp FILE       ACVP/KAT vector-set JSON input
+  --acvp FILE       ACVP/KAT vector-set JSON input (repeatable)
   --capacity N      rows retained under backpressure (default 256)
   --export FILE     JSON export path (default pqverify-console-export.json)
   --plain           force line-oriented output
@@ -186,9 +221,14 @@ OPTIONS:
   --no-color        disable colour (NO_COLOR is also honoured)
   -h, --help        print this help
 
+FILE may be - to stream the golden/observed/trace input from standard input
+or a FIFO. Standard input cannot be used while the interactive TUI owns the
+keyboard; use --plain or --json for live input.
+
 KEYS (interactive):
   q quit   space pause/resume   s step   f filter
   m first mismatch   e export   ? help   tab switch   up/down move
+  pgup/pgdn scroll   home/end scroll to the edge
 
 Non-TTY stdout, --plain, and --json never enter raw mode or the alternate
 screen. Exit codes: 0 clean, 1 mismatch/error, 2 usage or terminal failure.

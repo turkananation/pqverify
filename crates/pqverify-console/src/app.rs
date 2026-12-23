@@ -15,6 +15,9 @@ use crate::model::{
 };
 use crate::reader::SharedSnapshot;
 
+/// Rows moved by one PageUp/PageDown press.
+pub const PAGE_ROWS: usize = 10;
+
 /// Terminal-independent key input.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Key {
@@ -34,6 +37,14 @@ pub enum Key {
     Up,
     /// Arrow down.
     Down,
+    /// Page up.
+    PageUp,
+    /// Page down.
+    PageDown,
+    /// Home (top of the table).
+    Home,
+    /// End (bottom of the table).
+    End,
     /// Anything else.
     Other,
 }
@@ -61,12 +72,13 @@ pub struct App {
     latch: Option<Latch>,
     length: Option<LengthMismatch>,
     sources: Vec<SourceHealth>,
-    acvp: Option<AcvpSummary>,
+    acvp: Vec<AcvpSummary>,
     counters: Counters,
     transcript: Option<Digest>,
     filter: Filter,
     filter_input: Option<String>,
     selected: Option<u64>,
+    scroll: Option<usize>,
     tab: Tab,
     help: bool,
     message: Option<String>,
@@ -84,12 +96,13 @@ impl App {
             latch: None,
             length: None,
             sources: Vec::new(),
-            acvp: None,
+            acvp: Vec::new(),
             counters: Counters::default(),
             transcript: None,
             filter: Filter::All,
             filter_input: None,
             selected: None,
+            scroll: None,
             tab: Tab::Acvp,
             help: false,
             message: None,
@@ -128,10 +141,10 @@ impl App {
         &self.sources
     }
 
-    /// Returns the ACVP summary.
+    /// Returns the ACVP summaries, one per vector file.
     #[must_use]
-    pub const fn acvp(&self) -> Option<&AcvpSummary> {
-        self.acvp.as_ref()
+    pub fn acvp_reports(&self) -> &[AcvpSummary] {
+        &self.acvp
     }
 
     /// Returns the run counters.
@@ -162,6 +175,13 @@ impl App {
     #[must_use]
     pub const fn selected(&self) -> Option<u64> {
         self.selected
+    }
+
+    /// Returns the explicit table scroll offset, when paging detached it from
+    /// the selection.
+    #[must_use]
+    pub const fn scroll(&self) -> Option<usize> {
+        self.scroll
     }
 
     /// Returns the active bottom tab.
@@ -222,7 +242,7 @@ impl App {
         self.counters.malformed > 0
             || self.counters.seq_gaps > 0
             || self.counters.seq_regressions > 0
-            || self.acvp.as_ref().is_some_and(AcvpSummary::is_failure)
+            || self.acvp.iter().any(AcvpSummary::is_failure)
     }
 
     /// Returns the run-state word.
@@ -274,7 +294,7 @@ impl App {
                 }
             }
             Event::Source(health) => self.upsert_source(health),
-            Event::Acvp(summary) => self.acvp = Some(summary),
+            Event::Acvp(summary) => self.upsert_acvp(summary),
             Event::SequenceGap {
                 stream,
                 expected,
@@ -323,8 +343,8 @@ impl App {
         if self.length.is_none() {
             self.length = snapshot.length;
         }
-        if self.acvp.is_none() {
-            self.acvp = snapshot.acvp.clone();
+        if !snapshot.acvp.is_empty() {
+            self.acvp.clone_from(&snapshot.acvp);
         }
         self.sources = snapshot.sources.clone();
         self.transcript = snapshot.transcript;
@@ -377,6 +397,13 @@ impl App {
                 self.move_selection(1);
                 Action::Redraw
             }
+            Key::PageUp => self.page_up(),
+            Key::PageDown => self.page_down(),
+            Key::Home => self.scroll_to(0),
+            Key::End => {
+                let last = self.visible_rows().len().saturating_sub(1);
+                self.scroll_to(last)
+            }
             _ => Action::None,
         }
     }
@@ -403,6 +430,18 @@ impl App {
             *slot = health;
         } else {
             self.sources.push(health);
+        }
+    }
+
+    fn upsert_acvp(&mut self, summary: AcvpSummary) {
+        if let Some(slot) = self
+            .acvp
+            .iter_mut()
+            .find(|existing| existing.file == summary.file)
+        {
+            *slot = summary;
+        } else {
+            self.acvp.push(summary);
         }
     }
 
@@ -440,11 +479,13 @@ impl App {
             self.filter = Filter::All;
         }
         self.selected = Some(latch.index);
+        self.scroll = None;
         self.message = Some(format!("jumped to first mismatch at pair {}", latch.index));
         Action::Redraw
     }
 
     fn move_selection(&mut self, delta: i64) {
+        self.scroll = None;
         let visible = self.visible_rows();
         if visible.is_empty() {
             return;
@@ -461,6 +502,48 @@ impl App {
                 .min(visible.len().saturating_sub(1))
         };
         self.selected = visible.get(next).map(|(_, row)| row.index);
+    }
+
+    /// Scrolls the table by `rows` relative to the explicit offset, starting
+    /// from the selection when paging first detaches it.
+    fn page_position(&self, visible: &[(usize, &Row)]) -> usize {
+        self.scroll.unwrap_or_else(|| {
+            self.selected
+                .and_then(|selected| visible.iter().position(|(_, row)| row.index == selected))
+                .unwrap_or(0)
+        })
+    }
+
+    fn page_down(&mut self) -> Action {
+        let visible = self.visible_rows();
+        if visible.is_empty() {
+            return Action::None;
+        }
+        let current = self.page_position(&visible);
+        self.scroll = Some(
+            current
+                .saturating_add(PAGE_ROWS)
+                .min(visible.len().saturating_sub(1)),
+        );
+        Action::Redraw
+    }
+
+    fn page_up(&mut self) -> Action {
+        let visible = self.visible_rows();
+        if visible.is_empty() {
+            return Action::None;
+        }
+        let current = self.page_position(&visible);
+        self.scroll = Some(current.saturating_sub(PAGE_ROWS));
+        Action::Redraw
+    }
+
+    fn scroll_to(&mut self, offset: usize) -> Action {
+        if self.visible_rows().is_empty() {
+            return Action::None;
+        }
+        self.scroll = Some(offset);
+        Action::Redraw
     }
 
     fn handle_filter_key(&mut self, key: Key) -> Action {
@@ -486,6 +569,7 @@ impl App {
                     Ok(filter) => {
                         self.filter = filter;
                         self.filter_input = None;
+                        self.scroll = None;
                         self.message = Some(format!("filter: {}", self.filter.label()));
                     }
                     Err(message) => self.message = Some(message),

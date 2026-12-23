@@ -152,6 +152,82 @@ typedef struct pqverify_checkpoint_t {
 } pqverify_checkpoint_t;
 
 /**
+ * C ABI trace record accepted by `pqverify_engine_push_trace_record`.
+ *
+ * It is the same record `pqverify-trace` encodes: stage, sequence, kind, and
+ * a 32-byte digest. The core session compares stage, sequence, and digest;
+ * `kind` is carried for the host and does not affect the comparison.
+ */
+typedef struct pqverify_trace_record_t {
+    /**
+     * Record stage identifier.
+     */
+    uint16_t stage;
+    /**
+     * Reserved explicit padding; must be zero.
+     */
+    uint16_t reserved0;
+    /**
+     * Record sequence number.
+     */
+    uint32_t sequence;
+    /**
+     * Record kind.
+     */
+    uint8_t kind;
+    /**
+     * Reserved explicit padding; must be zero.
+     */
+    uint8_t reserved1[3];
+    /**
+     * Record digest bytes.
+     */
+    uint8_t digest[PQVERIFY_CHECKPOINT_DIGEST_BYTES];
+} pqverify_trace_record_t;
+
+/**
+ * Current first-mismatch state returned after a trace push.
+ *
+ * This is a live view, not a final summary: it can be read after every
+ * record and reflects the latch exactly as `pqverify_engine_finish` would
+ * report it at that point.
+ */
+typedef struct pqverify_trace_state_t {
+    /**
+     * Checkpoint pairs consumed so far.
+     */
+    uint32_t pair_count;
+    /**
+     * Non-zero when a mismatch was latched.
+     */
+    uint8_t has_mismatch;
+    /**
+     * One of the `PQVERIFY_MISMATCH_*` kind values.
+     */
+    uint8_t mismatch_kind;
+    /**
+     * Reserved explicit padding; always zero.
+     */
+    uint16_t reserved0;
+    /**
+     * Zero-based index of the first mismatch.
+     */
+    uint32_t mismatch_index;
+    /**
+     * Non-zero when one trace record is buffered awaiting its lockstep peer.
+     */
+    uint8_t pending;
+    /**
+     * Reserved explicit padding; always zero.
+     */
+    uint8_t reserved1[3];
+    /**
+     * Transcript digest over the observed side so far.
+     */
+    uint8_t transcript_digest[PQVERIFY_CHECKPOINT_DIGEST_BYTES];
+} pqverify_trace_state_t;
+
+/**
  * C ABI session summary returned by `pqverify_engine_finish`.
  *
  * When `has_mismatch` is zero, the mismatch fields are zeroed. Explicit
@@ -263,6 +339,47 @@ int32_t pqverify_engine_push(struct pqverify_engine_t *engine,
                              const struct pqverify_checkpoint_t *observed,
                              uint32_t *outcome_out,
                              struct pqverify_error_t *out_error);
+
+/**
+ * Pushes one binary trace record into the lockstep trace stream.
+ *
+ * Records are consumed in lockstep order: the first record of a pair is the
+ * golden side and the second is the observed side. A completed pair is
+ * compared exactly like [`pqverify_engine_push`], and the first mismatch is
+ * latched forever. `state_out` receives the current first-mismatch state;
+ * its `pending` member is non-zero while one record waits for its peer.
+ *
+ * # Safety
+ *
+ * `engine` must be null or a live handle returned by [`pqverify_engine_create`].
+ * `record` must be null or valid for reading one [`PqverifyTraceRecord`].
+ * `state_out` must be null or valid for writing one [`PqverifyTraceState`].
+ * `out_error` must be null or valid for writing one [`PqverifyError`].
+ */
+int32_t pqverify_engine_push_trace_record(struct pqverify_engine_t *engine,
+                                          const struct pqverify_trace_record_t *record,
+                                          struct pqverify_trace_state_t *state_out,
+                                          struct pqverify_error_t *out_error);
+
+/**
+ * Pushes one `stage sequence kind digest` trace line into the engine.
+ *
+ * The line uses the same hexadecimal fields as a Verilator trace file:
+ * stage (`u16`), sequence (`u32`), kind (`u8`), and a 64-character digest,
+ * whitespace separated. It has the same lockstep pairing and latch semantics
+ * as [`pqverify_engine_push_trace_record`].
+ *
+ * # Safety
+ *
+ * `engine` must be null or a live handle returned by [`pqverify_engine_create`].
+ * `line` must be null or a valid NUL-terminated C string.
+ * `state_out` must be null or valid for writing one [`PqverifyTraceState`].
+ * `out_error` must be null or valid for writing one [`PqverifyError`].
+ */
+int32_t pqverify_engine_push_trace_line(struct pqverify_engine_t *engine,
+                                        const char *line,
+                                        struct pqverify_trace_state_t *state_out,
+                                        struct pqverify_error_t *out_error);
 
 /**
  * Finalizes a session and writes its summary.

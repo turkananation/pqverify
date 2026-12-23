@@ -7,7 +7,7 @@
 
 use std::collections::VecDeque;
 use std::fs::File;
-use std::io::{BufRead, BufReader};
+use std::io::{self, BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, JoinHandle};
@@ -20,6 +20,7 @@ use pqverify_cosim::{
 };
 use pqverify_trace::{Digest, TraceComparator, TraceRecord};
 
+use crate::cli::stdin_path;
 use crate::event::Event;
 use crate::model::{AcvpSummary, Counters, Latch, Row, RowOutcome, SourceHealth, SourceState};
 
@@ -32,8 +33,8 @@ pub struct ReaderConfig {
     pub observed: Option<PathBuf>,
     /// `pqtrace` v1 JSONL file.
     pub trace: Option<PathBuf>,
-    /// ACVP/KAT vector-set JSON file.
-    pub acvp: Option<PathBuf>,
+    /// ACVP/KAT vector-set JSON files.
+    pub acvp: Vec<PathBuf>,
 }
 
 /// Point-in-time view of authoritative shared state.
@@ -47,8 +48,8 @@ pub struct SharedSnapshot {
     pub length: Option<LengthMismatch>,
     /// Observed transcript digest.
     pub transcript: Option<Digest>,
-    /// ACVP summary.
-    pub acvp: Option<AcvpSummary>,
+    /// ACVP summaries, one per vector file.
+    pub acvp: Vec<AcvpSummary>,
     /// Source health.
     pub sources: Vec<SourceHealth>,
     /// Every source reached end of input.
@@ -63,7 +64,7 @@ struct SharedState {
     latch: Option<Latch>,
     length: Option<LengthMismatch>,
     transcript: Option<Digest>,
-    acvp: Option<AcvpSummary>,
+    acvp: Vec<AcvpSummary>,
     sources: Vec<SourceHealth>,
     finished: bool,
     error: Option<String>,
@@ -237,8 +238,8 @@ fn run(config: &ReaderConfig, channel: &RingChannel<Event>, shared: &Shared) {
     if let Some(trace) = &config.trace {
         read_trace(trace, channel, shared);
     }
-    if let Some(acvp) = &config.acvp {
-        run_acvp(acvp, channel, shared);
+    if !config.acvp.is_empty() {
+        run_acvp(&config.acvp, channel, shared);
     }
     shared.with(|state| state.finished = true);
     push_event(channel, shared, Event::Finished, false);
@@ -336,10 +337,10 @@ fn compare_files(
         state.sources.push(source("golden"));
         state.sources.push(source("observed"));
     });
-    let golden_file = match File::open(golden_path) {
+    let golden_file = match open_source(golden_path) {
         Ok(file) => file,
         Err(error) => {
-            let message = format!("cannot open {}: {error}", golden_path.display());
+            let message = format!("cannot open {}: {error}", source_name(golden_path));
             update_source(shared, "golden", |health| {
                 health.state = SourceState::Error(message.clone());
             });
@@ -347,10 +348,10 @@ fn compare_files(
             return;
         }
     };
-    let observed_file = match File::open(observed_path) {
+    let observed_file = match open_source(observed_path) {
         Ok(file) => file,
         Err(error) => {
-            let message = format!("cannot open {}: {error}", observed_path.display());
+            let message = format!("cannot open {}: {error}", source_name(observed_path));
             update_source(shared, "observed", |health| {
                 health.state = SourceState::Error(message.clone());
             });
@@ -358,8 +359,8 @@ fn compare_files(
             return;
         }
     };
-    let mut golden = VerilatorTraceReader::new(BufReader::new(golden_file));
-    let mut observed = VerilatorTraceReader::new(BufReader::new(observed_file));
+    let mut golden = VerilatorTraceReader::new(golden_file);
+    let mut observed = VerilatorTraceReader::new(observed_file);
     let mut comparator = TraceComparator::new();
     let mut index = 0_u64;
     loop {
@@ -445,10 +446,10 @@ fn record_length(shared: &Shared, channel: &RingChannel<Event>, mismatch: Length
 
 fn read_trace(path: &Path, channel: &RingChannel<Event>, shared: &Shared) {
     update_source(shared, "trace", |health| health.state = SourceState::Idle);
-    let file = match File::open(path) {
+    let file = match open_source(path) {
         Ok(file) => file,
         Err(error) => {
-            let message = format!("cannot open {}: {error}", path.display());
+            let message = format!("cannot open {}: {error}", source_name(path));
             update_source(shared, "trace", |health| {
                 health.state = SourceState::Error(message.clone());
             });
@@ -456,7 +457,7 @@ fn read_trace(path: &Path, channel: &RingChannel<Event>, shared: &Shared) {
             return;
         }
     };
-    let mut reader = PqTraceReader::new(BufReader::new(file));
+    let mut reader = PqTraceReader::new(file);
     let mut index = 0_u64;
     loop {
         match reader.next_event() {
@@ -549,36 +550,66 @@ fn trace_envelope(
     push_event(channel, shared, Event::Row(row), false);
 }
 
-fn run_acvp(path: &Path, channel: &RingChannel<Event>, shared: &Shared) {
+fn run_acvp(paths: &[PathBuf], channel: &RingChannel<Event>, shared: &Shared) {
     update_source(shared, "acvp", |health| health.state = SourceState::Idle);
-    let file = path.display().to_string();
-    match load_vector_set(path) {
-        Ok(set) => {
-            let report = run_vector_set(&set);
-            let summary = AcvpSummary {
-                file,
-                algorithm: set.algorithm().as_str().to_owned(),
-                groups: report.groups().len(),
-                cases: report.total(),
-                passed: report.passed(),
-                failed: report.failed(),
-                unsupported: report.unsupported(),
-                errors: report.errors(),
-            };
-            update_source(shared, "acvp", |health| {
-                health.records = u64::try_from(summary.cases).unwrap_or(u64::MAX);
-                health.state = SourceState::Eof;
-            });
-            shared.with(|state| state.acvp = Some(summary.clone()));
-            push_event(channel, shared, Event::Acvp(summary), false);
+    let mut records = 0_u64;
+    let mut last_error: Option<String> = None;
+    for path in paths {
+        let file = path.display().to_string();
+        match load_vector_set(path) {
+            Ok(set) => {
+                let report = run_vector_set(&set);
+                let summary = AcvpSummary {
+                    file,
+                    algorithm: set.algorithm().as_str().to_owned(),
+                    groups: report.groups().len(),
+                    cases: report.total(),
+                    passed: report.passed(),
+                    failed: report.failed(),
+                    unsupported: report.unsupported(),
+                    errors: report.errors(),
+                };
+                records = records.saturating_add(u64::try_from(summary.cases).unwrap_or(u64::MAX));
+                update_source(shared, "acvp", |health| {
+                    health.records = records;
+                    health.state = SourceState::Open;
+                });
+                shared.with(|state| state.acvp.push(summary.clone()));
+                push_event(channel, shared, Event::Acvp(summary), false);
+            }
+            Err(error) => {
+                let message = format!("ACVP error in {file}: {error}");
+                last_error = Some(message.clone());
+                set_fatal(shared, message);
+            }
         }
-        Err(error) => {
-            let message = format!("ACVP error: {error}");
-            update_source(shared, "acvp", |health| {
-                health.state = SourceState::Error(message.clone());
-            });
-            set_fatal(shared, message);
-        }
+    }
+    let state = match last_error {
+        Some(message) => SourceState::Error(message),
+        None => SourceState::Eof,
+    };
+    update_source(shared, "acvp", |health| {
+        health.records = records;
+        health.state = state;
+    });
+}
+
+/// Opens a file path, or standard input when the path is `-`.
+///
+/// Named pipes work through the file path: opening blocks until a writer
+/// connects and the reader then consumes lines incrementally.
+fn open_source(path: &Path) -> io::Result<Box<dyn BufRead + Send>> {
+    if path == stdin_path() {
+        return Ok(Box::new(BufReader::new(io::stdin())));
+    }
+    File::open(path).map(|file| Box::new(BufReader::new(file)) as Box<dyn BufRead + Send>)
+}
+
+fn source_name(path: &Path) -> String {
+    if path == stdin_path() {
+        "<stdin>".to_owned()
+    } else {
+        path.display().to_string()
     }
 }
 

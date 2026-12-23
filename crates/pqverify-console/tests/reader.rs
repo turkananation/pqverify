@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
-use pqverify_console::{App, ReaderConfig, RunState, SourceState, spawn_reader};
+use pqverify_console::{App, ReaderConfig, RunState, SourceState, acvp_totals, spawn_reader};
 use pqverify_trace::MismatchKind;
 
 fn data(name: &str) -> PathBuf {
@@ -135,12 +135,12 @@ fn secret_fixture_marks_the_source_malformed() {
 fn acvp_file_produces_a_summary() -> Result<(), Box<dyn std::error::Error>> {
     let app = collected(
         ReaderConfig {
-            acvp: Some(data("acvp/ml_kem_reference.json")),
+            acvp: vec![data("acvp/ml_kem_reference.json")],
             ..ReaderConfig::default()
         },
         16,
     );
-    let Some(summary) = app.acvp() else {
+    let Some(summary) = app.acvp_reports().first() else {
         return Err("expected an ACVP summary".into());
     };
     assert!(summary.cases > 0);
@@ -173,4 +173,115 @@ fn missing_files_fail_without_hanging() {
         app.message()
             .is_some_and(|text| text.contains("cannot open"))
     );
+}
+
+#[test]
+fn multiple_acvp_files_keep_every_report_and_aggregate() {
+    let app = collected(
+        ReaderConfig {
+            acvp: vec![
+                data("acvp/ml_kem_reference.json"),
+                data("acvp/ml_dsa_reference.json"),
+            ],
+            ..ReaderConfig::default()
+        },
+        16,
+    );
+    let reports = app.acvp_reports();
+    assert_eq!(reports.len(), 2);
+    assert_eq!(
+        reports.first().map(|report| report.algorithm.as_str()),
+        Some("ML-KEM")
+    );
+    assert_eq!(
+        reports.get(1).map(|report| report.algorithm.as_str()),
+        Some("ML-DSA")
+    );
+    let totals = acvp_totals(reports);
+    assert_eq!(totals.files, 2);
+    assert_eq!(
+        totals.cases,
+        reports.iter().map(|report| report.cases).sum::<usize>()
+    );
+    assert_eq!(totals.failed, 0);
+    assert_eq!(totals.errors, 0);
+    assert_eq!(app.status_word(), "MATCH");
+    assert_eq!(app.exit_code(), 0);
+    let source = app.sources().iter().find(|source| source.name == "acvp");
+    assert!(source.is_some_and(|source| source.state == SourceState::Eof));
+}
+
+#[test]
+fn an_unreadable_acvp_file_is_reported_without_losing_the_others() {
+    let app = collected(
+        ReaderConfig {
+            acvp: vec![
+                data("acvp/ml_kem_reference.json"),
+                data("acvp/missing.json"),
+            ],
+            ..ReaderConfig::default()
+        },
+        16,
+    );
+    assert_eq!(app.acvp_reports().len(), 1);
+    assert_eq!(app.status_word(), "ERROR");
+    assert_eq!(app.exit_code(), 1);
+    assert!(
+        app.message()
+            .is_some_and(|text| text.contains("ACVP error in"))
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn fifo_golden_stream_is_read_incrementally() -> Result<(), Box<dyn std::error::Error>> {
+    use std::fs;
+    use std::io::Write as _;
+    use std::process::Command;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |duration| duration.as_nanos());
+    let directory = std::env::temp_dir().join(format!(
+        "pqverify-console-fifo-{}-{stamp}",
+        std::process::id()
+    ));
+    fs::create_dir_all(&directory)?;
+    let fifo = directory.join("golden.fifo");
+    let status = Command::new("mkfifo").arg(&fifo).status()?;
+    if !status.success() {
+        fs::remove_dir_all(&directory)?;
+        return Err("mkfifo failed".into());
+    }
+
+    let script = fs::read(data("trace/golden.txt"))?;
+    let producer = std::thread::spawn({
+        let fifo = fifo.clone();
+        move || -> std::io::Result<()> {
+            let mut writer = fs::OpenOptions::new().write(true).open(fifo)?;
+            writer.write_all(&script)?;
+            writer.flush()
+        }
+    });
+
+    let app = collected(
+        ReaderConfig {
+            golden: Some(fifo),
+            observed: Some(data("trace/observed_match.txt")),
+            ..ReaderConfig::default()
+        },
+        16,
+    );
+    producer
+        .join()
+        .map_err(|_| "FIFO producer panicked")?
+        .map_err(|error| format!("FIFO producer failed: {error}"))?;
+    fs::remove_dir_all(&directory)?;
+
+    assert_eq!(app.state(), RunState::Finished);
+    assert_eq!(app.status_word(), "MATCH");
+    assert_eq!(app.counters().pairs, 3);
+    assert_eq!(app.counters().matches, 3);
+    Ok(())
 }

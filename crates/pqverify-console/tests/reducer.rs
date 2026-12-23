@@ -1,8 +1,8 @@
 //! Pure reducer, filter, selection, and ring-channel tests.
 
 use pqverify_console::{
-    AcvpSummary, App, Counters, Event, Filter, Key, Latch, LengthMismatch, RingChannel, Row,
-    RowOutcome, RunState, SharedSnapshot,
+    Action, AcvpSummary, App, Counters, Event, Filter, Key, Latch, LengthMismatch, PAGE_ROWS,
+    RingChannel, Row, RowOutcome, RunState, SharedSnapshot,
 };
 use pqverify_trace::{Digest, MismatchKind, TraceRecord};
 
@@ -216,6 +216,79 @@ fn selection_moves_through_visible_rows() {
 }
 
 #[test]
+fn paging_scrolls_beyond_the_selection_and_m_returns_to_the_latch() {
+    let mut app = App::new(64);
+    for index in 0..30 {
+        app.apply(Event::Row(pair_row(index, RowOutcome::Match)));
+    }
+    app.apply(Event::FirstMismatch(latch(3)));
+    assert_eq!(app.selected(), Some(3));
+    assert_eq!(app.scroll(), None);
+
+    // The first page starts at the selection and detaches the table.
+    assert_eq!(app.handle_key(Key::PageDown), Action::Redraw);
+    assert_eq!(app.scroll(), Some(3 + PAGE_ROWS));
+    assert_eq!(app.selected(), Some(3));
+
+    app.handle_key(Key::PageDown);
+    assert_eq!(app.scroll(), Some(3 + 2 * PAGE_ROWS));
+    app.handle_key(Key::PageUp);
+    assert_eq!(app.scroll(), Some(3 + PAGE_ROWS));
+
+    app.handle_key(Key::End);
+    assert_eq!(app.scroll(), Some(29));
+    app.handle_key(Key::Home);
+    assert_eq!(app.scroll(), Some(0));
+
+    // The pinned first mismatch stays reachable after scrolling away.
+    app.handle_key(Key::End);
+    assert_eq!(app.handle_key(Key::Char('m')), Action::Redraw);
+    assert_eq!(app.scroll(), None);
+    assert_eq!(app.selected(), Some(3));
+
+    // Moving the selection again resumes following it.
+    app.handle_key(Key::Down);
+    assert_eq!(app.scroll(), None);
+    assert_eq!(app.selected(), Some(4));
+}
+
+#[test]
+fn paging_on_an_empty_table_does_nothing() {
+    let mut app = App::new(4);
+    assert_eq!(app.handle_key(Key::PageDown), Action::None);
+    assert_eq!(app.handle_key(Key::PageUp), Action::None);
+    assert_eq!(app.handle_key(Key::Home), Action::None);
+    assert_eq!(app.handle_key(Key::End), Action::None);
+    assert_eq!(app.scroll(), None);
+}
+
+#[test]
+fn acvp_events_upsert_by_file() {
+    let mut app = App::new(16);
+    let summary = |file: &str, failed: usize| AcvpSummary {
+        file: file.to_owned(),
+        algorithm: "ML-KEM".to_owned(),
+        groups: 1,
+        cases: 2,
+        passed: 2_usize.saturating_sub(failed),
+        failed,
+        unsupported: 0,
+        errors: 0,
+    };
+    app.apply(Event::Acvp(summary("a.json", 0)));
+    app.apply(Event::Acvp(summary("b.json", 0)));
+    assert_eq!(app.acvp_reports().len(), 2);
+    app.apply(Event::Acvp(summary("a.json", 1)));
+    assert_eq!(app.acvp_reports().len(), 2);
+    assert_eq!(
+        app.acvp_reports().first().map(|report| report.failed),
+        Some(1)
+    );
+    assert_eq!(app.status_word(), "ERROR");
+    assert_eq!(app.exit_code(), 1);
+}
+
+#[test]
 fn acvp_failure_and_length_mismatch_are_errors() {
     let summary = AcvpSummary {
         file: "vectors.json".to_owned(),
@@ -273,7 +346,7 @@ fn merge_snapshot_is_authoritative_for_counters_and_latch() {
         latch: Some(latch(4)),
         length: None,
         transcript: Some(Digest::from_bytes([0xAB; 32])),
-        acvp: None,
+        acvp: Vec::new(),
         sources: Vec::new(),
         finished: true,
         error: None,

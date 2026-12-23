@@ -7,7 +7,10 @@
 use serde_json::{Value, json};
 
 use crate::app::{App, transcript_word};
-use crate::model::{Row, SourceState, digest_text, length_label, mismatch_label, record_text};
+use crate::model::{
+    AcvpSummary, Row, SourceState, acvp_totals, digest_text, length_label, mismatch_label,
+    record_text,
+};
 use pqverify_trace::TraceRecord;
 
 /// Renders the state as line-oriented text.
@@ -69,19 +72,34 @@ pub fn render_plain(app: &App) -> String {
         Some(length) => lines.push(format!("length: {}", length_label(&length))),
         None => lines.push("length: none".to_owned()),
     }
-    match app.acvp() {
-        Some(summary) => lines.push(format!(
-            "acvp: file={} algorithm={} groups={} cases={} pass={} fail={} unsupported={} errors={}",
-            summary.file,
-            summary.algorithm,
-            summary.groups,
-            summary.cases,
-            summary.passed,
-            summary.failed,
-            summary.unsupported,
-            summary.errors
-        )),
-        None => lines.push("acvp: none".to_owned()),
+    let reports = app.acvp_reports();
+    if reports.is_empty() {
+        lines.push("acvp: none".to_owned());
+    } else {
+        for summary in reports {
+            lines.push(format!(
+                "acvp: file={} algorithm={} groups={} cases={} pass={} fail={} unsupported={} errors={}",
+                summary.file,
+                summary.algorithm,
+                summary.groups,
+                summary.cases,
+                summary.passed,
+                summary.failed,
+                summary.unsupported,
+                summary.errors
+            ));
+        }
+        let totals = acvp_totals(reports);
+        lines.push(format!(
+            "acvp-totals: files={} groups={} cases={} pass={} fail={} unsupported={} errors={}",
+            totals.files,
+            totals.groups,
+            totals.cases,
+            totals.passed,
+            totals.failed,
+            totals.unsupported,
+            totals.errors
+        ));
     }
     lines.push(format!("message: {}", app.message().unwrap_or("none")));
     lines.push(format!("export: {}", app.last_export().unwrap_or("none")));
@@ -129,6 +147,39 @@ pub fn record_value(record: &TraceRecord) -> Value {
         "kind": record.kind(),
         "digest": digest_text(&record.digest()),
     })
+}
+
+fn acvp_export(reports: &[AcvpSummary]) -> (Vec<Value>, Value) {
+    let files: Vec<Value> = reports
+        .iter()
+        .map(|summary| {
+            json!({
+                "file": summary.file,
+                "algorithm": summary.algorithm,
+                "groups": summary.groups,
+                "cases": summary.cases,
+                "passed": summary.passed,
+                "failed": summary.failed,
+                "unsupported": summary.unsupported,
+                "errors": summary.errors,
+            })
+        })
+        .collect();
+    let totals = acvp_totals(reports);
+    let aggregate = if files.is_empty() {
+        Value::Null
+    } else {
+        json!({
+            "files": totals.files,
+            "groups": totals.groups,
+            "cases": totals.cases,
+            "passed": totals.passed,
+            "failed": totals.failed,
+            "unsupported": totals.unsupported,
+            "errors": totals.errors,
+        })
+    };
+    (files, aggregate)
 }
 
 /// Renders the state as the export JSON document.
@@ -182,18 +233,7 @@ pub fn render_json(app: &App) -> Result<String, serde_json::Error> {
             "observed": record_value(&latch.observed),
         })
     });
-    let acvp = app.acvp().map(|summary| {
-        json!({
-            "file": summary.file,
-            "algorithm": summary.algorithm,
-            "groups": summary.groups,
-            "cases": summary.cases,
-            "passed": summary.passed,
-            "failed": summary.failed,
-            "unsupported": summary.unsupported,
-            "errors": summary.errors,
-        })
-    });
+    let (acvp, acvp_totals) = acvp_export(app.acvp_reports());
     let document = json!({
         "format": "pqverify-console-export/1",
         "status": app.status_word(),
@@ -216,6 +256,7 @@ pub fn render_json(app: &App) -> Result<String, serde_json::Error> {
         "length": app.length().map(|length| length_label(&length)),
         "sources": sources,
         "acvp": acvp,
+        "acvp_totals": acvp_totals,
         "rows": rows,
     });
     serde_json::to_string_pretty(&document)

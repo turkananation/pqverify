@@ -4,6 +4,7 @@
 //! a stable `PQVERIFY_STATUS_*` value and writes a [`PqverifyError`] when
 //! `out_error` is non-null.
 
+use core::ffi::{CStr, c_char};
 use core::slice;
 
 use pqverify_core::Result;
@@ -12,13 +13,19 @@ use pqverify_primitives::{Error, keccak::sha3_256};
 use crate::engine::{Engine, PqverifyEngine};
 use crate::error::{PQVERIFY_STATUS_OK, PqverifyError};
 use crate::types::{
-    PQVERIFY_CHECKPOINT_DIGEST_BYTES, PqverifyCheckpoint, PqverifySummary, outcome_code,
+    PQVERIFY_CHECKPOINT_DIGEST_BYTES, PqverifyCheckpoint, PqverifySummary, PqverifyTraceRecord,
+    PqverifyTraceState, outcome_code,
 };
 
 const DETAIL_NULL_OUTPUT: u32 = 0x0702;
 const DETAIL_NULL_INPUT: u32 = 0x0703;
 const DETAIL_NULL_ENGINE: u32 = 0x0704;
 const DETAIL_INPUT_TOO_LARGE: u32 = 0x0705;
+const DETAIL_INVALID_TRACE_LINE: u32 = 0x0706;
+const DETAIL_TRACE_LINE_TOO_LONG: u32 = 0x0707;
+
+/// Maximum accepted trace-line length, matching a bounded checkpoint line.
+const MAX_TRACE_LINE_BYTES: usize = 256;
 
 /// Returns the PQVerify C ABI layout version.
 #[unsafe(no_mangle)]
@@ -92,6 +99,59 @@ pub unsafe extern "C" fn pqverify_engine_push(
 ) -> i32 {
     // SAFETY: pointer validity is part of the caller contract and checked in push_impl.
     let result = unsafe { push_impl(engine, expected, observed, outcome_out) };
+    // SAFETY: out_error is null or writable per this function's contract.
+    unsafe { finish_status(out_error, result) }
+}
+
+/// Pushes one binary trace record into the lockstep trace stream.
+///
+/// Records are consumed in lockstep order: the first record of a pair is the
+/// golden side and the second is the observed side. A completed pair is
+/// compared exactly like [`pqverify_engine_push`], and the first mismatch is
+/// latched forever. `state_out` receives the current first-mismatch state;
+/// its `pending` member is non-zero while one record waits for its peer.
+///
+/// # Safety
+///
+/// `engine` must be null or a live handle returned by [`pqverify_engine_create`].
+/// `record` must be null or valid for reading one [`PqverifyTraceRecord`].
+/// `state_out` must be null or valid for writing one [`PqverifyTraceState`].
+/// `out_error` must be null or valid for writing one [`PqverifyError`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pqverify_engine_push_trace_record(
+    engine: *mut PqverifyEngine,
+    record: *const PqverifyTraceRecord,
+    state_out: *mut PqverifyTraceState,
+    out_error: *mut PqverifyError,
+) -> i32 {
+    // SAFETY: pointer validity is part of the caller contract and checked in the impl.
+    let result = unsafe { push_trace_record_impl(engine, record, state_out) };
+    // SAFETY: out_error is null or writable per this function's contract.
+    unsafe { finish_status(out_error, result) }
+}
+
+/// Pushes one `stage sequence kind digest` trace line into the engine.
+///
+/// The line uses the same hexadecimal fields as a Verilator trace file:
+/// stage (`u16`), sequence (`u32`), kind (`u8`), and a 64-character digest,
+/// whitespace separated. It has the same lockstep pairing and latch semantics
+/// as [`pqverify_engine_push_trace_record`].
+///
+/// # Safety
+///
+/// `engine` must be null or a live handle returned by [`pqverify_engine_create`].
+/// `line` must be null or a valid NUL-terminated C string.
+/// `state_out` must be null or valid for writing one [`PqverifyTraceState`].
+/// `out_error` must be null or valid for writing one [`PqverifyError`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pqverify_engine_push_trace_line(
+    engine: *mut PqverifyEngine,
+    line: *const c_char,
+    state_out: *mut PqverifyTraceState,
+    out_error: *mut PqverifyError,
+) -> i32 {
+    // SAFETY: pointer validity is part of the caller contract and checked in the impl.
+    let result = unsafe { push_trace_line_impl(engine, line, state_out) };
     // SAFETY: out_error is null or writable per this function's contract.
     unsafe { finish_status(out_error, result) }
 }
@@ -195,6 +255,44 @@ unsafe fn push_impl(
     Ok(())
 }
 
+unsafe fn push_trace_record_impl(
+    engine_pointer: *mut PqverifyEngine,
+    record_pointer: *const PqverifyTraceRecord,
+    state_out: *mut PqverifyTraceState,
+) -> Result<()> {
+    // SAFETY: engine_pointer is valid or null per caller contract and checked here.
+    let engine = unsafe { engine_mut(engine_pointer) }?;
+    if state_out.is_null() {
+        return Err(Error::invalid_argument(DETAIL_NULL_OUTPUT));
+    }
+    // SAFETY: record_pointer is valid or null per caller contract and checked here.
+    let record = unsafe { read_trace_record(record_pointer) }?;
+    let _ = engine.push_trace(record.to_core()?)?;
+    let state = PqverifyTraceState::from_engine(engine);
+    // SAFETY: state_out is non-null and valid for one state write per contract.
+    unsafe { state_out.write(state) };
+    Ok(())
+}
+
+unsafe fn push_trace_line_impl(
+    engine_pointer: *mut PqverifyEngine,
+    line_pointer: *const c_char,
+    state_out: *mut PqverifyTraceState,
+) -> Result<()> {
+    // SAFETY: engine_pointer is valid or null per caller contract and checked here.
+    let engine = unsafe { engine_mut(engine_pointer) }?;
+    if state_out.is_null() {
+        return Err(Error::invalid_argument(DETAIL_NULL_OUTPUT));
+    }
+    // SAFETY: line_pointer is valid or null per caller contract and checked here.
+    let record = unsafe { read_trace_line(line_pointer) }?;
+    let _ = engine.push_trace(record.to_core()?)?;
+    let state = PqverifyTraceState::from_engine(engine);
+    // SAFETY: state_out is non-null and valid for one state write per contract.
+    unsafe { state_out.write(state) };
+    Ok(())
+}
+
 unsafe fn finish_impl(
     engine_pointer: *mut PqverifyEngine,
     summary_out: *mut PqverifySummary,
@@ -277,6 +375,77 @@ unsafe fn read_checkpoint(pointer: *const PqverifyCheckpoint) -> Result<Pqverify
     // SAFETY: pointer is non-null and valid for one checkpoint read per contract.
     let checkpoint = unsafe { pointer.read() };
     Ok(checkpoint)
+}
+
+unsafe fn read_trace_record(pointer: *const PqverifyTraceRecord) -> Result<PqverifyTraceRecord> {
+    if pointer.is_null() {
+        return Err(Error::invalid_argument(DETAIL_NULL_INPUT));
+    }
+    // SAFETY: pointer is non-null and valid for one trace record read per contract.
+    Ok(unsafe { pointer.read() })
+}
+
+unsafe fn read_trace_line(pointer: *const c_char) -> Result<PqverifyTraceRecord> {
+    if pointer.is_null() {
+        return Err(Error::invalid_argument(DETAIL_NULL_INPUT));
+    }
+    // SAFETY: pointer is non-null and NUL-terminated per the caller contract.
+    let text = unsafe { CStr::from_ptr(pointer) };
+    let text = text
+        .to_str()
+        .map_err(|_| Error::invalid_argument(DETAIL_INVALID_TRACE_LINE))?;
+    if text.len() > MAX_TRACE_LINE_BYTES {
+        return Err(Error::invalid_argument(DETAIL_TRACE_LINE_TOO_LONG));
+    }
+    parse_trace_line(text)
+}
+
+/// Parses `stage sequence kind digest`, all hexadecimal.
+fn parse_trace_line(text: &str) -> Result<PqverifyTraceRecord> {
+    let invalid = || Error::invalid_argument(DETAIL_INVALID_TRACE_LINE);
+    let mut fields = text.split_whitespace();
+    let (Some(stage), Some(sequence), Some(kind), Some(digest)) =
+        (fields.next(), fields.next(), fields.next(), fields.next())
+    else {
+        return Err(invalid());
+    };
+    if fields.next().is_some() {
+        return Err(invalid());
+    }
+    let stage = u32::from_str_radix(stage, 16)
+        .ok()
+        .and_then(|value| u16::try_from(value).ok())
+        .ok_or_else(invalid)?;
+    let sequence = u32::from_str_radix(sequence, 16).map_err(|_| invalid())?;
+    let kind = u32::from_str_radix(kind, 16)
+        .ok()
+        .and_then(|value| u8::try_from(value).ok())
+        .ok_or_else(invalid)?;
+    let digest = parse_hex_digest(digest).ok_or_else(invalid)?;
+    Ok(PqverifyTraceRecord {
+        stage,
+        reserved0: 0,
+        sequence,
+        kind,
+        reserved1: [0_u8; 3],
+        digest,
+    })
+}
+
+fn parse_hex_digest(text: &str) -> Option<[u8; PQVERIFY_CHECKPOINT_DIGEST_BYTES]> {
+    if text.len() != PQVERIFY_CHECKPOINT_DIGEST_BYTES.saturating_mul(2) {
+        return None;
+    }
+    let mut digest = [0_u8; PQVERIFY_CHECKPOINT_DIGEST_BYTES];
+    let (pairs, remainder) = text.as_bytes().as_chunks::<2>();
+    if !remainder.is_empty() {
+        return None;
+    }
+    for (slot, pair) in digest.iter_mut().zip(pairs) {
+        let pair = core::str::from_utf8(pair).ok()?;
+        *slot = u8::from_str_radix(pair, 16).ok()?;
+    }
+    Some(digest)
 }
 
 unsafe fn finish_status(out_error: *mut PqverifyError, result: Result<()>) -> i32 {

@@ -14,13 +14,19 @@ it while scrolling.
 
 | Flag | Source | Notes |
 | --- | --- | --- |
-| `--golden FILE` | `pqverify-cosim::VerilatorTraceReader` | Requires `--observed`. |
-| `--observed FILE` | `pqverify-cosim::VerilatorTraceReader` | Hex `stage sequence kind digest` lines. |
-| `--trace FILE` | `pqverify-cosim::PqTraceReader` | `pqtrace` v1 JSONL (see `docs/pqtrace.md`). |
-| `--acvp FILE` | `pqverify-acvp` | Parsed and run through `run_vector_set`; the summary is shown in the ACVP tab. |
+| `--golden FILE` | `pqverify-cosim::VerilatorTraceReader` | Requires `--observed`; `-` streams from stdin. |
+| `--observed FILE` | `pqverify-cosim::VerilatorTraceReader` | Hex `stage sequence kind digest` lines; `-` streams from stdin. |
+| `--trace FILE` | `pqverify-cosim::PqTraceReader` | `pqtrace` v1 JSONL (see `docs/pqtrace.md`); `-` streams from stdin. |
+| `--acvp FILE` | `pqverify-acvp` | Repeatable. Each file is parsed and run through `run_vector_set`; every report is shown in the ACVP tab. |
 
 Golden/observed and trace inputs are mutually exclusive; ACVP may be combined
 with either. With no inputs the console renders its empty state.
+
+`FILE` may be `-` (or a FIFO/named pipe path) for streaming input. Readers
+consume lines incrementally through `BufRead`; the whole stream is never
+loaded into memory. `--golden` and `--observed` cannot both read stdin, and
+stdin is unavailable while the interactive TUI owns the keyboard (`--plain`
+or `--json` are required for live input).
 
 ## Layout
 
@@ -43,8 +49,9 @@ Panes:
   direction, and the latest message. The latch is never overwritten.
 - **Source health:** records, malformed lines, and `open`/`eof`/`error` state
   per source.
-- **ACVP tab:** file, algorithm, groups, cases, and pass/fail/unsupported/error
-  counts.
+- **ACVP tab:** one block per vector file (file, algorithm, groups, cases,
+  pass/fail/unsupported/error counts) plus an aggregate `TOTAL` line when more
+  than one file was supplied.
 - **Summary/export:** run state, counters, transcript, filter, selection,
   export path, and the last export result.
 
@@ -61,6 +68,11 @@ Panes:
 | `?` | Help overlay. |
 | `tab` | Switch ACVP / summary. |
 | `up` / `down` | Move the table selection. |
+| `pgup` / `pgdn` | Scroll the lockstep table by a page, independently of the selection. |
+| `home` / `end` | Scroll to the first / last retained row. |
+
+The first mismatch stays pinned in the model and is reachable at any time with
+`m`, which clears an explicit scroll offset and selects the latched row.
 
 No mouse, no editing of sources, no writes back into the trace: the console is
 read-only.
@@ -79,6 +91,27 @@ The reader thread feeds a bounded ring (`--capacity`, default 256):
   them; the UI merges that snapshot on every frame.
 - The consumer blocks on the ring via a condition variable; the producer does
   not.
+- Live stdin/FIFO input uses the same readers and the same ring, so drop-oldest
+  backpressure applies identically to streams and files.
+
+## FFI trace session
+
+`pqverify-ffi` exposes the same lockstep session to C hosts:
+
+| Entry point | Input |
+| --- | --- |
+| `pqverify_engine_push_trace_record` | One `pqverify_trace_record_t` (stage, sequence, kind, 32-byte digest). |
+| `pqverify_engine_push_trace_line` | One `stage sequence kind digest` line, hexadecimal like a Verilator trace file. |
+
+Records are consumed in lockstep order: the first of a pair is the golden side,
+the second is the observed side. A completed pair is compared with the same
+rules as `pqverify_engine_push` (stage, sequence, digest; `kind` is carried for
+the host but does not affect comparison), and the first mismatch is latched
+forever. Both calls write a `pqverify_trace_state_t` with the live pair count,
+the first-mismatch kind/index, a `pending` flag for an odd record awaiting its
+peer, and the transcript digest. `pqverify_engine_finish` rejects an incomplete
+pair with `PQVERIFY_STATUS_INVALID_STATE`. The ABI layout version stays `1`:
+no existing type, layout, or symbol changed; the entry points are additive.
 
 ## Headless-first
 
@@ -86,8 +119,10 @@ If stdout is not a TTY, or `--plain`/`--json` is passed, the console never
 enters raw mode or the alternate screen:
 
 - plain output is line-oriented (`status=`, `counters:`, `lockstep:`,
-  `latch:`, `length:`, `acvp:`, `message:`), with one line per retained row;
-- `--json` prints the same document used by the `e` export;
+  `latch:`, `length:`, `acvp:`/`acvp-totals:`, `message:`), with one line per
+  retained row and one `acvp:` line per vector file;
+- `--json` prints the same document used by the `e` export; `acvp` is an array
+  of per-file reports and `acvp_totals` aggregates them;
 - exit codes: `0` clean, `1` mismatch/error (including a latched mismatch,
   length mismatch, malformed input, sequence gap/regression, or a failing ACVP
   case), `2` usage or terminal failure.
@@ -140,11 +175,13 @@ scripts/check-hygiene.sh
 scripts/check-headers.sh
 ```
 
-All pass. The workspace test run reports **179 passed, 0 failed, 1 ignored**.
-`pqverify-console` contributes 42 passed plus the ignored PTY panic probe:
-reducer 16, render 6, reader 9, headless CLI 9, PTY lifecycle 2. `pqtrace`
-adds 11 tests to `pqverify-trace` (24 total) and 12 to `pqverify-cosim` (20
-total). The ignored probe is run by the PTY parent test, not by the harness.
+All pass. The workspace test run reports **190 passed, 0 failed, 1 ignored**.
+`pqverify-console` contributes 52 passed plus the ignored PTY panic probe:
+reducer 19, render 7, reader 12, headless CLI 12, PTY lifecycle 2.
+`pqverify-ffi` adds 5 roundtrip tests (including the trace-record/line push
+and the pending-pair finish guard). `pqtrace` adds 11 tests to
+`pqverify-trace` (24 total) and 12 to `pqverify-cosim` (20 total). The ignored
+probe is run by the PTY parent test, not by the harness.
 
 `scripts/check-no-alloc.sh` now lists `pqverify-cosim` and
 `pqverify-console` as host crates (both are `std` crates by design); the
@@ -152,12 +189,12 @@ allowlist had not been updated when `pqverify-cosim` was added.
 
 ## Limitations
 
-- Inputs are files; there is no live socket or shared-memory transport yet.
-- The ACVP tab summarizes one vector file per run.
+- The ACVP tab shows every per-file report but clips to the pane height; the
+  JSON export always carries all reports and the totals.
 - The table keeps a bounded history (`--capacity`); the export and the shared
   counters are the complete record.
-- No scrolling keys beyond selection; the pinned first mismatch and the
-  centered selection cover the operator flows in this slice.
+- Live input is stdin/FIFO only; there is no socket or shared-memory transport
+  yet.
 - No RTL, FPGA, or silicon is attached, so the Verilator reader is exercised
   with synthetic traces.
 - This is verification tooling, not an ACVP, FIPS, or side-channel claim.

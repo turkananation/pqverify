@@ -30,11 +30,12 @@ pub use error::{
 };
 pub use ffi::{
     pqverify_abi_version, pqverify_engine_create, pqverify_engine_destroy, pqverify_engine_digest,
-    pqverify_engine_finish, pqverify_engine_push, pqverify_engine_reset, pqverify_sha3_256,
+    pqverify_engine_finish, pqverify_engine_push, pqverify_engine_push_trace_line,
+    pqverify_engine_push_trace_record, pqverify_engine_reset, pqverify_sha3_256,
 };
 pub use types::{
     PQVERIFY_CHECKPOINT_DIGEST_BYTES, PQVERIFY_MISMATCH_DIGEST, PQVERIFY_MISMATCH_NONE,
     PQVERIFY_MISMATCH_SEQUENCE, PQVERIFY_MISMATCH_STAGE, PQVERIFY_OUTCOME_DIGEST,
     PQVERIFY_OUTCOME_MATCH, PQVERIFY_OUTCOME_SEQUENCE, PQVERIFY_OUTCOME_STAGE, PqverifyCheckpoint,
-    PqverifySummary,
+    PqverifySummary, PqverifyTraceRecord, PqverifyTraceState,
 };

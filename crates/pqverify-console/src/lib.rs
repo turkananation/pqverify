@@ -18,10 +18,11 @@ pub mod reader;
 pub mod render;
 pub mod terminal;
 
-pub use app::{Action, App, Key};
+pub use app::{Action, App, Key, PAGE_ROWS};
 pub use event::Event;
 pub use model::{
-    AcvpSummary, Counters, Filter, Latch, Row, RowOutcome, RunState, SourceHealth, SourceState, Tab,
+    AcvpSummary, AcvpTotals, Counters, Filter, Latch, Row, RowOutcome, RunState, SourceHealth,
+    SourceState, Tab, acvp_totals,
 };
 pub use pqverify_cosim::LengthMismatch;
 pub use reader::{ReaderConfig, ReaderHandle, RingChannel, Shared, SharedSnapshot, spawn_reader};

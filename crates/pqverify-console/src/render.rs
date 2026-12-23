@@ -17,7 +17,8 @@ use ratatui::widgets::{
 
 use crate::app::{App, transcript_word};
 use crate::model::{
-    Filter, Row, SourceState, Tab, digest_text, length_label, mismatch_label, record_text,
+    Filter, Row, SourceState, Tab, acvp_totals, digest_text, length_label, mismatch_label,
+    record_text,
 };
 
 /// Colour and glyph preferences.
@@ -269,6 +270,9 @@ fn table_offset(app: &App, visible: &[(usize, &Row)], height: usize) -> usize {
     if height == 0 || visible.is_empty() {
         return 0;
     }
+    if let Some(scroll) = app.scroll() {
+        return scroll.min(visible.len().saturating_sub(1));
+    }
     let position = app
         .selected()
         .and_then(|selected| visible.iter().position(|(_, row)| row.index == selected))
@@ -386,23 +390,40 @@ fn render_bottom(frame: &mut Frame<'_>, area: Rect, app: &App, theme: Theme) {
 }
 
 fn render_acvp(frame: &mut Frame<'_>, area: Rect, app: &App, theme: Theme) {
-    let lines: Vec<Line<'_>> = match app.acvp() {
-        Some(summary) => vec![
-            Line::from(format!("file: {}", summary.file)),
-            Line::from(format!(
-                "algorithm: {}  groups: {}  cases: {}",
-                summary.algorithm, summary.groups, summary.cases
-            )),
-            Line::from(format!(
-                "pass: {}  fail: {}  unsupported: {}  errors: {}",
-                summary.passed, summary.failed, summary.unsupported, summary.errors
-            )),
-        ],
-        None => vec![
-            Line::from("no ACVP input (pass --acvp FILE)"),
-            Line::from("the tab stays empty rather than guessing a result"),
-        ],
-    };
+    let reports = app.acvp_reports();
+    let mut lines: Vec<Line<'_>> = Vec::new();
+    if reports.is_empty() {
+        lines.push(Line::from("no ACVP input (pass --acvp FILE)"));
+        lines.push(Line::from(
+            "the tab stays empty rather than guessing a result",
+        ));
+    }
+    for summary in reports {
+        lines.push(Line::from(format!("file: {}", summary.file)));
+        lines.push(Line::from(format!(
+            "  algorithm: {}  groups: {}  cases: {}  pass: {}  fail: {}  unsupported: {}  errors: {}",
+            summary.algorithm,
+            summary.groups,
+            summary.cases,
+            summary.passed,
+            summary.failed,
+            summary.unsupported,
+            summary.errors
+        )));
+    }
+    if reports.len() > 1 {
+        let totals = acvp_totals(reports);
+        lines.push(Line::from(format!(
+            "TOTAL files: {}  groups: {}  cases: {}  pass: {}  fail: {}  unsupported: {}  errors: {}",
+            totals.files,
+            totals.groups,
+            totals.cases,
+            totals.passed,
+            totals.failed,
+            totals.unsupported,
+            totals.errors
+        )));
+    }
     frame.render_widget(
         Paragraph::new(lines).block(theme.block("ACVP SUMMARY")),
         area,
@@ -457,7 +478,9 @@ fn render_footer(frame: &mut Frame<'_>, area: Rect, app: &App, theme: Theme) {
     let hint = match app.filter_input() {
         Some(buffer) => format!("filter> {buffer}_  (enter apply, esc cancel)"),
         None => {
-            format!("q quit  space pause  s step  f filter  m mismatch  e export  ? help{filter}")
+            format!(
+                "q quit  space pause  s step  f filter  m mismatch  e export  ? help  pgup/pgdn scroll{filter}"
+            )
         }
     };
     frame.render_widget(Paragraph::new(hint).style(theme.muted()), area);
@@ -494,6 +517,8 @@ fn render_help(frame: &mut Frame<'_>, area: Rect, theme: Theme) {
         Line::from("e          export JSON (pqverify-console-export.json)"),
         Line::from("tab        switch ACVP / summary"),
         Line::from("up / down  move selection"),
+        Line::from("pgup/pgdn  scroll the lockstep table"),
+        Line::from("home / end scroll to the first / last row"),
         Line::from("?          close this help"),
     ];
     let paragraph = Paragraph::new(lines)

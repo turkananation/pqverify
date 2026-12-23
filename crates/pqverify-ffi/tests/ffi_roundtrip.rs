@@ -5,8 +5,10 @@ use pqverify_ffi::{
     PQVERIFY_CHECKPOINT_DIGEST_BYTES, PQVERIFY_MISMATCH_DIGEST, PQVERIFY_OUTCOME_MATCH,
     PQVERIFY_OUTCOME_STAGE, PQVERIFY_STATUS_INVALID_ARGUMENT, PQVERIFY_STATUS_INVALID_STATE,
     PQVERIFY_STATUS_OK, PqverifyCheckpoint, PqverifyEngine, PqverifyError, PqverifySummary,
-    pqverify_abi_version, pqverify_engine_create, pqverify_engine_destroy, pqverify_engine_digest,
-    pqverify_engine_finish, pqverify_engine_push, pqverify_engine_reset, pqverify_sha3_256,
+    PqverifyTraceRecord, PqverifyTraceState, pqverify_abi_version, pqverify_engine_create,
+    pqverify_engine_destroy, pqverify_engine_digest, pqverify_engine_finish, pqverify_engine_push,
+    pqverify_engine_push_trace_line, pqverify_engine_push_trace_record, pqverify_engine_reset,
+    pqverify_sha3_256,
 };
 
 const SHA3_256_ABC: [u8; 32] = [
@@ -20,6 +22,47 @@ fn checkpoint(stage: u16, sequence: u32, byte: u8) -> PqverifyCheckpoint {
         reserved0: 0,
         sequence,
         digest: [byte; PQVERIFY_CHECKPOINT_DIGEST_BYTES],
+    }
+}
+
+fn trace_record(stage: u16, sequence: u32, byte: u8) -> PqverifyTraceRecord {
+    PqverifyTraceRecord {
+        stage,
+        reserved0: 0,
+        sequence,
+        kind: 7,
+        reserved1: [0; 3],
+        digest: [byte; PQVERIFY_CHECKPOINT_DIGEST_BYTES],
+    }
+}
+
+fn empty_trace_state() -> PqverifyTraceState {
+    PqverifyTraceState {
+        pair_count: 0,
+        has_mismatch: 0,
+        mismatch_kind: 0,
+        reserved0: 0,
+        mismatch_index: 0,
+        pending: 0,
+        reserved1: [0; 3],
+        transcript_digest: [0; PQVERIFY_CHECKPOINT_DIGEST_BYTES],
+    }
+}
+
+fn empty_summary() -> PqverifySummary {
+    PqverifySummary {
+        pair_count: 0,
+        has_mismatch: 0,
+        mismatch_kind: 0,
+        reserved0: 0,
+        mismatch_index: 0,
+        expected_stage: 0,
+        observed_stage: 0,
+        expected_sequence: 0,
+        observed_sequence: 0,
+        expected_digest: [0; PQVERIFY_CHECKPOINT_DIGEST_BYTES],
+        observed_digest: [0; PQVERIFY_CHECKPOINT_DIGEST_BYTES],
+        transcript_digest: [0; PQVERIFY_CHECKPOINT_DIGEST_BYTES],
     }
 }
 
@@ -193,6 +236,90 @@ fn null_engine_and_reserved_fields_fail_without_changing_state() {
         unsafe { pqverify_engine_push(engine, &reserved, &valid, &mut outcome, &mut error) };
     assert_eq!(status, PQVERIFY_STATUS_INVALID_ARGUMENT);
     assert_eq!(error.code, PQVERIFY_STATUS_INVALID_ARGUMENT);
+    // SAFETY: engine was created above and is destroyed exactly once.
+    unsafe { pqverify_engine_destroy(engine) };
+}
+
+#[test]
+fn trace_record_and_line_pushes_report_the_first_mismatch() {
+    let mut engine: *mut PqverifyEngine = core::ptr::null_mut();
+    let mut error = PqverifyError::ok();
+    // SAFETY: out pointers are valid stack locations for this call.
+    let status = unsafe { pqverify_engine_create(&mut engine, &mut error) };
+    assert_eq!(status, PQVERIFY_STATUS_OK);
+
+    let golden = trace_record(2, 1, 0x22);
+    let observed = trace_record(2, 1, 0x33);
+    let mut state = empty_trace_state();
+
+    // SAFETY: engine is live and every pointer is a valid stack location.
+    let status =
+        unsafe { pqverify_engine_push_trace_record(engine, &golden, &mut state, &mut error) };
+    assert_eq!(status, PQVERIFY_STATUS_OK);
+    assert_eq!(state.pending, 1);
+    assert_eq!(state.pair_count, 0);
+    assert_eq!(state.has_mismatch, 0);
+
+    // SAFETY: engine is live and every pointer is a valid stack location.
+    let status =
+        unsafe { pqverify_engine_push_trace_record(engine, &observed, &mut state, &mut error) };
+    assert_eq!(status, PQVERIFY_STATUS_OK);
+    assert_eq!(state.pending, 0);
+    assert_eq!(state.pair_count, 1);
+    assert_eq!(state.has_mismatch, 1);
+    assert_eq!(state.mismatch_kind, PQVERIFY_MISMATCH_DIGEST);
+    assert_eq!(state.mismatch_index, 0);
+
+    let line = c"0002 00000002 07 2222222222222222222222222222222222222222222222222222222222222222";
+    // SAFETY: engine is live; the C string and output pointers are valid.
+    let status =
+        unsafe { pqverify_engine_push_trace_line(engine, line.as_ptr(), &mut state, &mut error) };
+    assert_eq!(status, PQVERIFY_STATUS_OK);
+    assert_eq!(state.pending, 1);
+    // SAFETY: same contract; the matching peer keeps the latch.
+    let status =
+        unsafe { pqverify_engine_push_trace_line(engine, line.as_ptr(), &mut state, &mut error) };
+    assert_eq!(status, PQVERIFY_STATUS_OK);
+    assert_eq!(state.pending, 0);
+    assert_eq!(state.pair_count, 2);
+    assert_eq!(state.has_mismatch, 1);
+    assert_eq!(state.mismatch_index, 0);
+
+    // SAFETY: invalid inputs are explicitly checked at the FFI boundary.
+    let status = unsafe {
+        pqverify_engine_push_trace_line(engine, c"bogus".as_ptr(), &mut state, &mut error)
+    };
+    assert_eq!(status, PQVERIFY_STATUS_INVALID_ARGUMENT);
+    // SAFETY: a null line is explicitly checked at the FFI boundary.
+    let status = unsafe {
+        pqverify_engine_push_trace_line(engine, core::ptr::null(), &mut state, &mut error)
+    };
+    assert_eq!(status, PQVERIFY_STATUS_INVALID_ARGUMENT);
+    // SAFETY: a null record is explicitly checked at the FFI boundary.
+    let status = unsafe {
+        pqverify_engine_push_trace_record(engine, core::ptr::null(), &mut state, &mut error)
+    };
+    assert_eq!(status, PQVERIFY_STATUS_INVALID_ARGUMENT);
+    // SAFETY: a null state output is explicitly checked at the FFI boundary.
+    let status = unsafe {
+        pqverify_engine_push_trace_record(engine, &golden, core::ptr::null_mut(), &mut error)
+    };
+    assert_eq!(status, PQVERIFY_STATUS_INVALID_ARGUMENT);
+
+    // SAFETY: engine is live and every pointer is a valid stack location.
+    let status =
+        unsafe { pqverify_engine_push_trace_record(engine, &golden, &mut state, &mut error) };
+    assert_eq!(status, PQVERIFY_STATUS_OK);
+    assert_eq!(state.pending, 1);
+    let mut summary = empty_summary();
+    // SAFETY: engine is live and summary/error pointers are valid.
+    let status = unsafe { pqverify_engine_finish(engine, &mut summary, &mut error) };
+    assert_eq!(status, PQVERIFY_STATUS_INVALID_STATE);
+    assert_eq!(error.code, PQVERIFY_STATUS_INVALID_STATE);
+
+    // SAFETY: engine is live and reset only writes the error output.
+    let status = unsafe { pqverify_engine_reset(engine, &mut error) };
+    assert_eq!(status, PQVERIFY_STATUS_OK);
     // SAFETY: engine was created above and is destroyed exactly once.
     unsafe { pqverify_engine_destroy(engine) };
 }

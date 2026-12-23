@@ -217,6 +217,51 @@ impl AcvpSummary {
     }
 }
 
+/// Aggregate over every ACVP report in one run.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct AcvpTotals {
+    /// Number of vector files.
+    pub files: usize,
+    /// Number of test groups.
+    pub groups: usize,
+    /// Number of test cases.
+    pub cases: usize,
+    /// Passing cases.
+    pub passed: usize,
+    /// Failing cases.
+    pub failed: usize,
+    /// Cases with no supported adapter.
+    pub unsupported: usize,
+    /// Cases with typed errors.
+    pub errors: usize,
+}
+
+impl AcvpTotals {
+    /// Returns `true` when any case failed or errored.
+    #[must_use]
+    pub const fn is_failure(&self) -> bool {
+        self.failed > 0 || self.errors > 0
+    }
+}
+
+/// Sums per-file ACVP reports.
+#[must_use]
+pub fn acvp_totals(reports: &[AcvpSummary]) -> AcvpTotals {
+    let mut totals = AcvpTotals {
+        files: reports.len(),
+        ..AcvpTotals::default()
+    };
+    for report in reports {
+        totals.groups = totals.groups.saturating_add(report.groups);
+        totals.cases = totals.cases.saturating_add(report.cases);
+        totals.passed = totals.passed.saturating_add(report.passed);
+        totals.failed = totals.failed.saturating_add(report.failed);
+        totals.unsupported = totals.unsupported.saturating_add(report.unsupported);
+        totals.errors = totals.errors.saturating_add(report.errors);
+    }
+    totals
+}
+
 /// Whole-run counters. These are never dropped under backpressure.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct Counters {

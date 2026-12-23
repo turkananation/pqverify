@@ -24,6 +24,18 @@ _Static_assert(offsetof(pqverify_summary_t, expected_digest) == 24, "expected di
 _Static_assert(offsetof(pqverify_summary_t, observed_digest) == 56, "observed digest offset");
 _Static_assert(offsetof(pqverify_summary_t, transcript_digest) == 88, "transcript digest offset");
 
+_Static_assert(sizeof(pqverify_trace_record_t) == 44, "trace record size");
+_Static_assert(_Alignof(pqverify_trace_record_t) == 4, "trace record alignment");
+_Static_assert(offsetof(pqverify_trace_record_t, stage) == 0, "trace stage offset");
+_Static_assert(offsetof(pqverify_trace_record_t, sequence) == 4, "trace sequence offset");
+_Static_assert(offsetof(pqverify_trace_record_t, kind) == 8, "trace kind offset");
+_Static_assert(offsetof(pqverify_trace_record_t, digest) == 12, "trace digest offset");
+
+_Static_assert(sizeof(pqverify_trace_state_t) == 48, "trace state size");
+_Static_assert(offsetof(pqverify_trace_state_t, mismatch_index) == 8, "state index offset");
+_Static_assert(offsetof(pqverify_trace_state_t, pending) == 12, "state pending offset");
+_Static_assert(offsetof(pqverify_trace_state_t, transcript_digest) == 16, "state transcript offset");
+
 static pqverify_checkpoint_t make_checkpoint(uint16_t stage, uint32_t sequence, uint8_t fill) {
     pqverify_checkpoint_t checkpoint;
     memset(&checkpoint, 0, sizeof(checkpoint));
@@ -85,6 +97,58 @@ int main(void) {
     assert(pqverify_sha3_256((const uint8_t *)"abc", 3, NULL, &error) ==
            PQVERIFY_STATUS_INVALID_ARGUMENT);
     assert(error.code == PQVERIFY_STATUS_INVALID_ARGUMENT);
+
+    static const char golden_line[] =
+        "0002 00000001 07 "
+        "2222222222222222222222222222222222222222222222222222222222222222";
+    pqverify_trace_record_t golden = {0};
+    golden.stage = 2;
+    golden.sequence = 1;
+    golden.kind = 7;
+    memset(golden.digest, 0x22, sizeof(golden.digest));
+    pqverify_trace_record_t observed_record = golden;
+    memset(observed_record.digest, 0x33, sizeof(observed_record.digest));
+
+    pqverify_trace_state_t state = {0};
+    assert(pqverify_engine_reset(engine, &error) == PQVERIFY_STATUS_OK);
+    assert(pqverify_engine_push_trace_record(engine, &golden, &state, &error) ==
+           PQVERIFY_STATUS_OK);
+    assert(state.pending == 1);
+    assert(state.pair_count == 0);
+    assert(state.has_mismatch == 0);
+    assert(pqverify_engine_push_trace_record(engine, &observed_record, &state, &error) ==
+           PQVERIFY_STATUS_OK);
+    assert(state.pending == 0);
+    assert(state.pair_count == 1);
+    assert(state.has_mismatch == 1);
+    assert(state.mismatch_kind == PQVERIFY_MISMATCH_DIGEST);
+    assert(state.mismatch_index == 0);
+
+    /* A later matching pair keeps the latched first mismatch. */
+    assert(pqverify_engine_push_trace_line(engine, golden_line, &state, &error) ==
+           PQVERIFY_STATUS_OK);
+    assert(pqverify_engine_push_trace_line(engine, golden_line, &state, &error) ==
+           PQVERIFY_STATUS_OK);
+    assert(state.pair_count == 2);
+    assert(state.has_mismatch == 1);
+    assert(state.mismatch_index == 0);
+
+    assert(pqverify_engine_push_trace_line(engine, "bogus", &state, &error) ==
+           PQVERIFY_STATUS_INVALID_ARGUMENT);
+    assert(pqverify_engine_push_trace_line(engine, NULL, &state, &error) ==
+           PQVERIFY_STATUS_INVALID_ARGUMENT);
+    assert(pqverify_engine_push_trace_record(engine, NULL, &state, &error) ==
+           PQVERIFY_STATUS_INVALID_ARGUMENT);
+    assert(pqverify_engine_push_trace_record(engine, &golden, NULL, &error) ==
+           PQVERIFY_STATUS_INVALID_ARGUMENT);
+
+    /* An incomplete lockstep pair is rejected by finish. */
+    assert(pqverify_engine_push_trace_record(engine, &golden, &state, &error) ==
+           PQVERIFY_STATUS_OK);
+    assert(state.pending == 1);
+    assert(pqverify_engine_finish(engine, &summary, &error) ==
+           PQVERIFY_STATUS_INVALID_STATE);
+    assert(pqverify_engine_reset(engine, &error) == PQVERIFY_STATUS_OK);
 
     pqverify_engine_destroy(engine);
     puts("pqverify C smoke: ok");

@@ -195,6 +195,35 @@ fn latch_state_keeps_first_mismatch_visible() -> Result<(), Box<dyn std::error::
 }
 
 #[test]
+fn acvp_tab_lists_every_file_and_the_total() -> Result<(), Box<dyn std::error::Error>> {
+    let mut app = populated_app();
+    app.apply(Event::Acvp(AcvpSummary {
+        file: "testdata/acvp/ml_dsa_reference.json".to_owned(),
+        algorithm: "ML-DSA".to_owned(),
+        groups: 2,
+        cases: 5,
+        passed: 4,
+        failed: 1,
+        unsupported: 0,
+        errors: 0,
+    }));
+    let lines = draw(&app, 120, 40)?;
+    let screen = text(&lines);
+    assert!(
+        screen.contains("testdata/acvp/ml_kem_reference.json"),
+        "screen:\n{screen}"
+    );
+    assert!(
+        screen.contains("testdata/acvp/ml_dsa_reference.json"),
+        "screen:\n{screen}"
+    );
+    assert!(screen.contains("algorithm: ML-DSA"), "screen:\n{screen}");
+    assert!(screen.contains("TOTAL files: 2"), "screen:\n{screen}");
+    assert!(screen.contains("fail: 1"), "screen:\n{screen}");
+    Ok(())
+}
+
+#[test]
 fn ascii_and_unicode_borders_differ() -> Result<(), Box<dyn std::error::Error>> {
     let app = App::new(8);
     let backend = TestBackend::new(80, 24);
