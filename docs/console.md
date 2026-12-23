@@ -22,11 +22,24 @@ it while scrolling.
 Golden/observed and trace inputs are mutually exclusive; ACVP may be combined
 with either. With no inputs the console renders its empty state.
 
-`FILE` may be `-` (or a FIFO/named pipe path) for streaming input. Readers
-consume lines incrementally through `BufRead`; the whole stream is never
-loaded into memory. `--golden` and `--observed` cannot both read stdin, and
-stdin is unavailable while the interactive TUI owns the keyboard (`--plain`
-or `--json` are required for live input).
+`FILE` may be `-` (or a FIFO/named pipe path) for streaming input, a Unix
+stream socket path (connected when the path is a socket), or `shm:PATH` for a
+shared-memory append log (see below). Readers consume lines incrementally
+through `BufRead`; the whole stream is never loaded into memory. `--golden`
+and `--observed` cannot both read stdin, and stdin is unavailable while the
+interactive TUI owns the keyboard (`--plain` or `--json` are required for live
+input).
+
+### Shared-memory append logs
+
+`shm:PATH` reads a shared-memory log through
+`pqverify_cosim::SharedMemoryReader`: a flat file with a 24-byte header
+(magic `PQSHM001`, published payload length, closed flag, all little-endian)
+followed by payload bytes. A producer appends payload and then publishes the
+new length, so the reader never sees partially written bytes; the reader polls
+until the producer publishes the closed flag, then reports end of input.
+`SharedMemoryWriter` implements the producer side. The protocol assumes a
+single producer.
 
 ## Layout
 
@@ -69,6 +82,7 @@ Panes:
 | `tab` | Switch ACVP / summary. |
 | `up` / `down` | Move the table selection. |
 | `pgup` / `pgdn` | Scroll the lockstep table by a page, independently of the selection. |
+| `[` / `]` | Scroll the ACVP tab up / down by a page. |
 | `home` / `end` | Scroll to the first / last retained row. |
 
 The first mismatch stays pinned in the model and is reachable at any time with
@@ -91,8 +105,9 @@ The reader thread feeds a bounded ring (`--capacity`, default 256):
   them; the UI merges that snapshot on every frame.
 - The consumer blocks on the ring via a condition variable; the producer does
   not.
-- Live stdin/FIFO input uses the same readers and the same ring, so drop-oldest
-  backpressure applies identically to streams and files.
+- Live stdin/FIFO/socket/shared-memory input uses the same readers and the
+  same ring, so drop-oldest backpressure applies identically to streams and
+  files.
 
 ## FFI trace session
 
@@ -175,13 +190,14 @@ scripts/check-hygiene.sh
 scripts/check-headers.sh
 ```
 
-All pass. The workspace test run reports **190 passed, 0 failed, 1 ignored**.
-`pqverify-console` contributes 52 passed plus the ignored PTY panic probe:
-reducer 19, render 7, reader 12, headless CLI 12, PTY lifecycle 2.
+All pass. The workspace test run reports **241 passed, 0 failed, 1 ignored**.
+`pqverify-console` contributes 55 passed plus the ignored PTY panic probe:
+reducer 20, render 8, reader 13, headless CLI 12, PTY lifecycle 2.
 `pqverify-ffi` adds 5 roundtrip tests (including the trace-record/line push
 and the pending-pair finish guard). `pqtrace` adds 11 tests to
-`pqverify-trace` (24 total) and 12 to `pqverify-cosim` (20 total). The ignored
-probe is run by the PTY parent test, not by the harness.
+`pqverify-trace` (24 total) and 12 to `pqverify-cosim` (24 total, including
+4 live-transport unit tests). The ignored probe is run by the PTY parent
+test, not by the harness.
 
 `scripts/check-no-alloc.sh` now lists `pqverify-cosim` and
 `pqverify-console` as host crates (both are `std` crates by design); the
@@ -189,12 +205,13 @@ allowlist had not been updated when `pqverify-cosim` was added.
 
 ## Limitations
 
-- The ACVP tab shows every per-file report but clips to the pane height; the
-  JSON export always carries all reports and the totals.
+- The ACVP tab scrolls vertically with `[` / `]`; very long file names are
+  still truncated horizontally by the pane width. The JSON export always
+  carries all reports and the totals.
 - The table keeps a bounded history (`--capacity`); the export and the shared
   counters are the complete record.
-- Live input is stdin/FIFO only; there is no socket or shared-memory transport
-  yet.
+- The shared-memory log assumes a single producer and is polled, not
+  lock-free ring-buffered; a multi-producer or overwrite ring remains open.
 - No RTL, FPGA, or silicon is attached, so the Verilator reader is exercised
   with synthetic traces.
 - This is verification tooling, not an ACVP, FIPS, or side-channel claim.
@@ -231,7 +248,7 @@ $ cargo run -q -p pqverify-console -- \
 │no ACVP input (pass --acvp FILE)                                                                                      │
 │the tab stays empty rather than guessing a result                                                                     │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-q quit  space pause  s step  f filter  m mismatch  e export  ? help  pgup/pgdn scroll
+q quit  space pause  s step  f filter  m mismatch  e export  ? help  pgup/pgdn scroll  [/] acvp
 ```
 
 Pane meanings:

@@ -1,8 +1,7 @@
 //! ML-KEM behavioral checks against `pqcore-mlkem`.
 //!
-//! PQVerify has no complete ML-KEM KEM, so a full reference implementation
-//! comparison is not possible. What is compared here are the FIPS 203 KDF
-//! boundaries that are defined over PQVerify's Keccak golden model:
+//! These checks compare the FIPS 203 KDF boundaries defined over PQVerify's
+//! Keccak golden model:
 //!
 //! - `H(ek) = SHA3-256(ek)` and `K = SHA3-512(m || H(ek))[0..32]` for
 //!   deterministic encapsulation.
@@ -10,6 +9,10 @@
 //!   deterministic key generation.
 //! - Honest decapsulation returning the encapsulation shared secret.
 //! - Implicit rejection returning `J(z || c) = SHAKE256(z || c, 32)`.
+//!
+//! The complete KEM is now PQVerify's own golden model in `pqverify-mlkem`,
+//! validated against PQCore's KAT and ACVP corpora in
+//! `tests/mlkem_corpus.rs`.
 //!
 //! Every value is computed through `pqverify-primitives` and compared with
 //! what PQCore returns from its public API; no PQCore internal is copied.

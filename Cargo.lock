@@ -618,6 +618,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "pqverify-mlkem"
+version = "0.1.0"
+dependencies = [
+ "pqverify-primitives",
+ "subtle",
+]
+
+[[package]]
 name = "pqverify-pqcore"
 version = "0.1.0"
 dependencies = [
@@ -629,7 +637,10 @@ dependencies = [
  "pqcore-secret",
  "pqcore-slhdsa",
  "pqcore-xmss",
+ "pqverify-mlkem",
  "pqverify-primitives",
+ "pqverify-slhdsa",
+ "serde_json",
 ]
 
 [[package]]
@@ -639,6 +650,14 @@ dependencies = [
  "sha3",
  "subtle",
  "zeroize",
+]
+
+[[package]]
+name = "pqverify-slhdsa"
+version = "0.1.0"
+dependencies = [
+ "pqverify-primitives",
+ "serde_json",
 ]
 
 [[package]]

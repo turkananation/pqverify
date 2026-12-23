@@ -285,3 +285,35 @@ fn fifo_golden_stream_is_read_incrementally() -> Result<(), Box<dyn std::error::
     assert_eq!(app.counters().matches, 3);
     Ok(())
 }
+
+#[test]
+fn shared_memory_trace_streams_through_the_console() -> Result<(), Box<dyn std::error::Error>> {
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |duration| duration.as_nanos());
+    let path = std::env::temp_dir().join(format!(
+        "pqverify-console-shm-{}-{stamp}",
+        std::process::id()
+    ));
+    let content = std::fs::read(data("pqtrace/checkpoint.jsonl"))?;
+    let mut writer = pqverify_cosim::SharedMemoryWriter::create(&path)?;
+    writer.append(&content)?;
+    writer.close()?;
+
+    let scheme = PathBuf::from(format!("shm:{}", path.display()));
+    let app = collected(
+        ReaderConfig {
+            trace: Some(scheme),
+            ..ReaderConfig::default()
+        },
+        16,
+    );
+    std::fs::remove_file(&path)?;
+
+    assert_eq!(app.counters().records, 1);
+    assert_eq!(app.counters().seq_gaps, 0);
+    assert_eq!(app.status_word(), "MATCH");
+    Ok(())
+}

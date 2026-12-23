@@ -4,9 +4,17 @@
 
 ### Added
 
-- Workspace now has seven crates: `pqverify-primitives`, `pqverify-core`,
-  `pqverify-trace`, `pqverify-acvp`, `pqverify-ffi`, `pqverify-pqcore`, and
-  `pqverify-cosim`.
+- Workspace now has ten crates: `pqverify-primitives`, `pqverify-mlkem`,
+  `pqverify-slhdsa`, `pqverify-core`, `pqverify-trace`, `pqverify-acvp`,
+  `pqverify-ffi`, `pqverify-pqcore`, `pqverify-cosim`, and
+  `pqverify-console`.
+- Full ML-KEM-512/768/1024 golden model (`pqverify-mlkem`) validated against
+  the 3000-vector KAT corpus and 240 ACVP records.
+- SLH-DSA SHAKE golden model (`pqverify-slhdsa`) covering addresses, WOTS+,
+  FORS, XMSS, and the hypertree, cross-checked against PQCore and the ACVP
+  sample corpus.
+- Console ACVP scrolling (`[` / `]`), Unix-socket and shared-memory live trace
+  transports, and `pqtrace` fuzz targets.
 - Keccak-f[1600], SHAKE128/256, SHA3-256, ML-KEM and ML-DSA NTT/INTT and
   rejection sampling.
 - Fixed-buffer transcripts, canonical frame headers, constant-time digest

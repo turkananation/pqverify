@@ -79,6 +79,7 @@ pub struct App {
     filter_input: Option<String>,
     selected: Option<u64>,
     scroll: Option<usize>,
+    acvp_scroll: usize,
     tab: Tab,
     help: bool,
     message: Option<String>,
@@ -103,6 +104,7 @@ impl App {
             filter_input: None,
             selected: None,
             scroll: None,
+            acvp_scroll: 0,
             tab: Tab::Acvp,
             help: false,
             message: None,
@@ -182,6 +184,25 @@ impl App {
     #[must_use]
     pub const fn scroll(&self) -> Option<usize> {
         self.scroll
+    }
+
+    /// Returns the ACVP tab scroll offset in lines.
+    #[must_use]
+    pub const fn acvp_scroll(&self) -> usize {
+        self.acvp_scroll
+    }
+
+    /// Returns how many lines the ACVP tab renders for the current reports.
+    #[must_use]
+    pub fn acvp_line_count(&self) -> usize {
+        if self.acvp.is_empty() {
+            2
+        } else {
+            self.acvp
+                .len()
+                .saturating_mul(2)
+                .saturating_add(usize::from(self.acvp.len() > 1))
+        }
     }
 
     /// Returns the active bottom tab.
@@ -399,6 +420,8 @@ impl App {
             }
             Key::PageUp => self.page_up(),
             Key::PageDown => self.page_down(),
+            Key::Char('[') => self.scroll_acvp(false),
+            Key::Char(']') => self.scroll_acvp(true),
             Key::Home => self.scroll_to(0),
             Key::End => {
                 let last = self.visible_rows().len().saturating_sub(1);
@@ -543,6 +566,17 @@ impl App {
             return Action::None;
         }
         self.scroll = Some(offset);
+        Action::Redraw
+    }
+
+    /// Pages the ACVP tab; the offset never passes the last rendered line.
+    fn scroll_acvp(&mut self, down: bool) -> Action {
+        let last = self.acvp_line_count().saturating_sub(1);
+        self.acvp_scroll = if down {
+            self.acvp_scroll.saturating_add(PAGE_ROWS).min(last)
+        } else {
+            self.acvp_scroll.saturating_sub(PAGE_ROWS)
+        };
         Action::Redraw
     }
 

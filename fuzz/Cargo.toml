@@ -10,7 +10,9 @@ cargo-fuzz = true
 [dependencies]
 libfuzzer-sys = "=0.4.13"
 pqverify-acvp = { path = "../crates/pqverify-acvp" }
+pqverify-cosim = { path = "../crates/pqverify-cosim" }
 pqverify-ffi = { path = "../crates/pqverify-ffi" }
+pqverify-trace = { path = "../crates/pqverify-trace" }
 
 [[bin]]
 name = "acvp_json"
@@ -22,6 +24,20 @@ bench = false
 [[bin]]
 name = "ffi_buffers"
 path = "fuzz_targets/ffi_buffers.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "pqtrace_canonical"
+path = "fuzz_targets/pqtrace_canonical.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "pqtrace_host"
+path = "fuzz_targets/pqtrace_host.rs"
 test = false
 doc = false
 bench = false

@@ -221,14 +221,15 @@ OPTIONS:
   --no-color        disable colour (NO_COLOR is also honoured)
   -h, --help        print this help
 
-FILE may be - to stream the golden/observed/trace input from standard input
-or a FIFO. Standard input cannot be used while the interactive TUI owns the
-keyboard; use --plain or --json for live input.
+FILE may be - to stream the golden/observed/trace input from standard input,
+a FIFO or Unix stream socket path, or shm:PATH for a shared-memory append log.
+Standard input cannot be used while the interactive TUI owns the keyboard;
+use --plain or --json for live input.
 
 KEYS (interactive):
   q quit   space pause/resume   s step   f filter
   m first mismatch   e export   ? help   tab switch   up/down move
-  pgup/pgdn scroll   home/end scroll to the edge
+  pgup/pgdn scroll   home/end scroll to the edge   [ / ] scroll ACVP
 
 Non-TTY stdout, --plain, and --json never enter raw mode or the alternate
 screen. Exit codes: 0 clean, 1 mismatch/error, 2 usage or terminal failure.

@@ -98,6 +98,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "pqverify-cosim"
+version = "0.1.0"
+dependencies = [
+ "pqverify-trace",
+ "serde_json",
+]
+
+[[package]]
 name = "pqverify-ffi"
 version = "0.1.0"
 dependencies = [
@@ -111,7 +119,9 @@ version = "0.0.0"
 dependencies = [
  "libfuzzer-sys",
  "pqverify-acvp",
+ "pqverify-cosim",
  "pqverify-ffi",
+ "pqverify-trace",
 ]
 
 [[package]]
@@ -120,6 +130,14 @@ version = "0.1.0"
 dependencies = [
  "subtle",
  "zeroize",
+]
+
+[[package]]
+name = "pqverify-trace"
+version = "0.1.0"
+dependencies = [
+ "pqverify-core",
+ "pqverify-primitives",
 ]
 
 [[package]]

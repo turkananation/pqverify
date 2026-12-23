@@ -6,7 +6,6 @@
 //! channel, so backpressure can never lose them.
 
 use std::collections::VecDeque;
-use std::fs::File;
 use std::io::{self, BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
@@ -602,7 +601,7 @@ fn open_source(path: &Path) -> io::Result<Box<dyn BufRead + Send>> {
     if path == stdin_path() {
         return Ok(Box::new(BufReader::new(io::stdin())));
     }
-    File::open(path).map(|file| Box::new(BufReader::new(file)) as Box<dyn BufRead + Send>)
+    pqverify_cosim::live::open_live_input(path)
 }
 
 fn source_name(path: &Path) -> String {

@@ -280,7 +280,7 @@ a certification.
 | --- | --- | --- |
 | Formatting | `cargo fmt --all -- --check` | pass |
 | Lints | `cargo clippy --workspace --all-targets --locked -- -D warnings` | pass |
-| Tests | `cargo test --workspace --all-targets --locked` | 114 passed, 0 failed: primitives 31, core 19, trace 13, ACVP 14, FFI 6, PQCore cross-check 23, co-sim 8 |
+| Tests | `cargo test --workspace --all-targets --locked` | 241 passed, 0 failed, 1 ignored (PTY probe) |
 | Doc tests | `cargo test --workspace --doc --locked` | pass (0 doc tests) |
 | ACVP feature matrix | default, `--no-default-features`, `ml-kem-adapter` only, `ml-dsa-adapter` only | pass |
 | Docs | `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked` | pass |
@@ -292,7 +292,7 @@ a certification.
 | C header contract | `scripts/check-headers.sh` | pass: cbindgen diff, C11 smoke syntax, C++17 harness syntax |
 | FFI smoke | `scripts/check-ffi-smoke.sh` | pass: C link/run, C++ link/run, Python ctypes self-test |
 | Deterministic fuzz smoke | `cargo test -p pqverify-acvp -p pqverify-ffi --test fuzz_smoke --locked` | pass: 4 tests |
-| Fuzz target check | `cargo check --manifest-path fuzz/Cargo.toml --locked` | pass: `acvp_json`, `ffi_buffers` compile against `libfuzzer-sys 0.4.13` |
+| Fuzz target check | `cargo check --manifest-path fuzz/Cargo.toml --locked` | pass: `acvp_json`, `ffi_buffers`, `pqtrace_canonical`, `pqtrace_host` compile against `libfuzzer-sys 0.4.13` |
 | Supply chain | `cargo-deny 0.22.3 check` | advisories, bans, licenses, sources ok |
 | Kani gate (primitives) | `cargo kani -p pqverify-primitives` | last recorded: 5/5 harnesses successful |
 | Kani gate (core) | `cargo kani -p pqverify-core` | last recorded: 6/6 harnesses successful |
@@ -311,12 +311,14 @@ The Kani harness matrix and the properties each harness proves are listed in
 pqverify/
 ├── crates/
 │   ├── pqverify-primitives/    no_std reference primitives (Kani harnesses)
+│   ├── pqverify-mlkem/         no_std ML-KEM golden model
 │   ├── pqverify-core/          no_std golden-model core (Kani harnesses)
 │   ├── pqverify-trace/         no_std trace contract
 │   ├── pqverify-acvp/          host ACVP/KAT parsing and dispatch
 │   ├── pqverify-ffi/           C ABI
 │   ├── pqverify-pqcore/        cross-checks against ../../../pqcore
-│   └── pqverify-cosim/         host co-simulation trace readers
+│   ├── pqverify-cosim/         host co-simulation trace readers
+│   └── pqverify-console/       host terminal console
 ├── include/pqverify.h          generated C header
 ├── examples/cocotb/            Python ctypes driver
 ├── examples/verilator/         C++ testbench example

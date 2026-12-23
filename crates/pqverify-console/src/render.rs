@@ -424,8 +424,11 @@ fn render_acvp(frame: &mut Frame<'_>, area: Rect, app: &App, theme: Theme) {
             totals.errors
         )));
     }
+    let offset = u16::try_from(app.acvp_scroll()).unwrap_or(u16::MAX);
     frame.render_widget(
-        Paragraph::new(lines).block(theme.block("ACVP SUMMARY")),
+        Paragraph::new(lines)
+            .block(theme.block("ACVP SUMMARY"))
+            .scroll((offset, 0)),
         area,
     );
 }
@@ -478,8 +481,12 @@ fn render_footer(frame: &mut Frame<'_>, area: Rect, app: &App, theme: Theme) {
     let hint = match app.filter_input() {
         Some(buffer) => format!("filter> {buffer}_  (enter apply, esc cancel)"),
         None => {
+            let acvp = match app.tab() {
+                Tab::Acvp => "  [/] acvp",
+                Tab::Summary => "",
+            };
             format!(
-                "q quit  space pause  s step  f filter  m mismatch  e export  ? help  pgup/pgdn scroll{filter}"
+                "q quit  space pause  s step  f filter  m mismatch  e export  ? help  pgup/pgdn scroll{acvp}{filter}"
             )
         }
     };
@@ -518,6 +525,7 @@ fn render_help(frame: &mut Frame<'_>, area: Rect, theme: Theme) {
         Line::from("tab        switch ACVP / summary"),
         Line::from("up / down  move selection"),
         Line::from("pgup/pgdn  scroll the lockstep table"),
+        Line::from("[ / ]      scroll the ACVP tab"),
         Line::from("home / end scroll to the first / last row"),
         Line::from("?          close this help"),
     ];

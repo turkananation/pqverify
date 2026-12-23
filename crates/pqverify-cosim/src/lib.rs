@@ -17,11 +17,13 @@
 
 #![forbid(unsafe_code)]
 
+pub mod live;
 pub mod pqtrace;
 pub mod session;
 pub mod source;
 pub mod verilator;
 
+pub use live::{SharedMemoryReader, SharedMemoryWriter, open_live_input};
 pub use pqtrace::{Envelope, PqTraceEvent, PqTraceFileError, PqTraceReader};
 pub use session::{LengthMismatch, Report, RunError, compare_sources};
 pub use source::{SliceTrace, TraceSource};

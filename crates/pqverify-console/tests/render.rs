@@ -251,3 +251,31 @@ fn ascii_and_unicode_borders_differ() -> Result<(), Box<dyn std::error::Error>> 
     assert!(unicode.contains('╭'), "expected rounded border");
     Ok(())
 }
+
+#[test]
+fn acvp_tab_scrolls_to_reports_beyond_the_pane_height() -> Result<(), Box<dyn std::error::Error>> {
+    let mut app = App::new(8);
+    for index in 0..4 {
+        app.apply(Event::Acvp(AcvpSummary {
+            file: format!("vector-file-{index}.json"),
+            algorithm: "ML-KEM".to_owned(),
+            groups: 1,
+            cases: 1,
+            passed: 1,
+            failed: 0,
+            unsupported: 0,
+            errors: 0,
+        }));
+    }
+    let first = text(&draw(&app, 120, 40)?);
+    assert!(first.contains("vector-file-0.json"), "screen:\n{first}");
+    assert!(!first.contains("TOTAL files: 4"), "screen:\n{first}");
+
+    while app.handle_key(pqverify_console::Key::Char(']')) == pqverify_console::Action::Redraw
+        && app.acvp_scroll() < app.acvp_line_count().saturating_sub(1)
+    {}
+    let last = text(&draw(&app, 120, 40)?);
+    assert!(!last.contains("vector-file-0.json"), "screen:\n{last}");
+    assert!(last.contains("TOTAL files: 4"), "screen:\n{last}");
+    Ok(())
+}

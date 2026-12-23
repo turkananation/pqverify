@@ -1,0 +1,27 @@
+[package]
+name = "pqverify-slhdsa"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+documentation.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+description = "Allocation-free no_std SLH-DSA (FIPS 205) SHAKE golden model built on pqverify-primitives."
+
+[lib]
+name = "pqverify_slhdsa"
+path = "src/lib.rs"
+
+[dependencies]
+pqverify-primitives.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true

@@ -28,5 +28,10 @@ pqcore-slhdsa = { version = "=0.1.0", path = "../../../pqcore/crates/algos/pqcor
 pqcore-lms = { version = "=0.1.0", path = "../../../pqcore/crates/algos/pqcore-lms" }
 pqcore-xmss = { version = "=0.1.0", path = "../../../pqcore/crates/algos/pqcore-xmss" }
 
+[dev-dependencies]
+pqverify-mlkem.workspace = true
+pqverify-slhdsa.workspace = true
+serde_json.workspace = true
+
 [lints]
 workspace = true

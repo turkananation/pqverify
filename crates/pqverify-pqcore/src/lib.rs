@@ -31,11 +31,14 @@
 //! `pqcore-mlkem` engine, so no ML-KEM sampler comparison is possible from
 //! public APIs. Only the public ML-DSA `rej_ntt_poly` sampler is compared.
 //!
-//! PQVerify has no complete ML-KEM KEM, SLH-DSA, LMS, or XMSS implementation.
-//! The comparisons above therefore target the public KDF, encoding, and hash
-//! boundaries of those algorithms instead of full signature or KEM outputs.
-//! SHA-256-based LMS/XMSS paths are not comparable because PQVerify has only
-//! Keccak primitives.
+//! PQVerify's own ML-KEM (`pqverify-mlkem`) and SLH-DSA-SHAKE
+//! (`pqverify-slhdsa`) golden models are validated separately: the ML-KEM
+//! model against PQCore's KAT/ACVP corpora in `tests/mlkem_corpus.rs`, and
+//! the SLH-DSA model against PQCore's public keygen/sign/verify API in
+//! `tests/slhdsa_model.rs`. This crate's module-level comparisons still target
+//! the public KDF, encoding, and hash boundaries. PQVerify has no LMS or XMSS
+//! implementation. SHA-256-based LMS/XMSS paths are not comparable because
+//! PQVerify has only Keccak primitives.
 //!
 //! The crate contains no allocation, no unsafe code, and no panics on
 //! validated inputs.

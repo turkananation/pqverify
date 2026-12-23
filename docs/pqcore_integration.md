@@ -196,3 +196,195 @@ Limitations recorded honestly:
   `pqverify_engine_push_trace_line`; the ACVP adapters remain open slices.
 - This is cross-implementation evidence, not ACVP, FIPS, or side-channel
   validation.
+
+## Result: full ML-KEM golden model
+
+Status: implemented. PQVerify now has its own complete ML-KEM-512/768/1024
+implementation, validated against PQCore's checked-in corpora. No PQCore
+code was copied; the corpora are data files read by the harness.
+
+Crates added or changed:
+
+- `crates/pqverify-mlkem` (new, `no_std`, safe, allocation-free): FIPS 203
+  `ML-KEM.KeyGen_internal`, `Encaps_internal`, and `Decaps` with
+  constant-time implicit rejection, plus the Section 7 encapsulation-key
+  modulus check and decapsulation-key hash check. It is built only on
+  `pqverify-primitives` (Keccak/SHA-3/SHAKE, the ML-KEM NTT/INTT, and
+  `SampleNTT`); CBD sampling, compression, byte encoding, matrix generation,
+  and the base-case multiply live in the new crate. Keys, ciphertexts, and
+  shared secrets are written into caller-owned buffers, so the model never
+  allocates.
+- `crates/pqverify-pqcore/tests/mlkem_corpus.rs` (new): parses and runs the
+  PQCore corpora against the model.
+
+Validation results (exact counts):
+
+- KAT corpus (`pqcore/testdata/mlkem/kat_MLKEM_{512,768,1024}.rsp`):
+  **3000/3000 records pass** (1000 per parameter set). Each record checks the
+  deterministic `pk` and `sk`, the deterministic `ct` and `ss`, honest
+  decapsulation, and implicit rejection (`ct_n` must decapsulate to `ss_n`).
+- ACVP corpus (`pqcore/testdata/mlkem/acvp/`): **240/240 records pass** -
+  75 keyGen records, plus 165 encapDecap records (75 encapsulation,
+  30 decapsulation, 30 encapsulation-key checks, 30 decapsulation-key
+  checks). Key-check records include both accepted and rejected keys.
+
+Commands run from the repository root, all passing:
+
+```text
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace --all-targets --locked
+scripts/check-no-alloc.sh
+scripts/check-unsafe.sh
+scripts/check-hygiene.sh
+scripts/check-headers.sh
+```
+
+The workspace test run reports **208 passed, 0 failed, 1 ignored**.
+`pqverify-mlkem` contributes 16 unit tests and the corpus harness 2
+integration tests (3000 KAT records and 240 ACVP records).
+
+The root manifest adds `[profile.test.package.pqverify-mlkem]` and
+`[profile.test.package.pqverify-primitives]` with `opt-level = 3`: in an
+unoptimized test build the 3000-vector KAT run takes about 253 seconds,
+and about 7 seconds optimized. Overflow checks stay enabled; only codegen
+optimization changes.
+
+Limitations recorded honestly:
+
+- The model is a golden model, not a hardened deployment library. Constant
+  time is claimed only for the implicit-rejection selection and the
+  decapsulation-key hash comparison; no broader side-channel claim is made.
+- The KAT/ACVP harness reads the sibling PQCore checkout's corpus files by
+  path, like the existing path dependencies; it does not vendor them.
+- This is cross-implementation and corpus evidence, not ACVP certification,
+  FIPS 203 validation, or a side-channel evaluation.
+
+## Result: console ACVP scrolling, live transports, and pqtrace fuzz targets
+
+Status: implemented. This slice is host-only console/co-simulation polish; no
+`no_std` library crate or the FIPS boundary changed.
+
+Changes:
+
+- `crates/pqverify-console`: the ACVP tab is no longer clipped to the pane
+  height. `App` keeps an ACVP scroll offset (`[` / `]` page it, clamped to the
+  last rendered line), the renderer applies `Paragraph::scroll`, and the
+  footer/help overlay mention the keys. The lockstep table keeps its existing
+  `pgup`/`pgdn`/`home`/`end` paging, so no existing key changed meaning.
+- `crates/pqverify-cosim/src/live.rs` (new): `open_live_input` opens a regular
+  file or FIFO as before, connects to a Unix stream socket when the path is a
+  socket, and reads `shm:PATH` shared-memory append logs through
+  `SharedMemoryReader`. `SharedMemoryWriter` implements the producer side of
+  the documented header protocol (magic, published length, closed flag). The
+  console's `open_source` now delegates to it, so `--golden`, `--observed`,
+  and `--trace` accept all three transports; `-` still means standard input.
+- `fuzz/fuzz_targets/pqtrace_canonical.rs` (new): fuzzes the `no_std` pqtrace
+  decoder (`decode_envelope`, `decode_checkpoint`, checkpoint fields, secret
+  field detection) in `pqverify-trace`.
+- `fuzz/fuzz_targets/pqtrace_host.rs` (new): fuzzes the host JSONL reader
+  (`PqTraceReader::next_event`) in `pqverify-cosim` with a bounded loop.
+  `fuzz/Cargo.toml` now path-depends on both crates.
+
+Commands run from the repository root, all passing:
+
+```text
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace --all-targets --locked
+cargo check --manifest-path fuzz/Cargo.toml --bins
+```
+
+The workspace test run reports **215 passed, 0 failed, 1 ignored**: the
+console adds three tests (reducer ACVP paging, renderer scroll visibility,
+shared-memory console input) and `pqverify-cosim` adds four live-transport
+unit tests. The fuzz workspace compiles all four targets; the two new targets
+also ran 200 libFuzzer iterations each with no crash. Linking the fuzz
+binaries in this environment needs a `libstdc++.so` development symlink that
+the image does not ship; that affects the pre-existing targets too.
+
+Limitations recorded honestly:
+
+- The ACVP view scrolls vertically only; long file names are still truncated
+  horizontally by the pane width.
+- The shared-memory transport is a single-producer append log polled by the
+  reader, not a multi-producer lock-free ring; torn-line handling is left to
+  the line readers' buffering.
+- Fuzzing here is smoke evidence (short runs), not a coverage claim.
+- No RTL, FPGA, or silicon is attached, so the transports are exercised with
+  synthetic producers only.
+
+## Result: SLH-DSA SHAKE golden model
+
+Status: implemented. PQVerify now has its own FIPS 205 SLH-DSA implementation
+for the six SHAKE parameter sets, cross-checked against PQCore's public API
+and against PQCore's checked-in ACVP sample corpus. No PQCore code was
+copied.
+
+Crates added or changed:
+
+- `crates/pqverify-slhdsa` (new, `no_std`, safe, allocation-free): FIPS 205
+  address encoding (32-byte and 22-byte compressed forms), the
+  `F`/`H`/`T`/`PRF`/`PRF_msg`/`H_msg` functions over SHAKE256, WOTS+ message
+  digits (including the checksum), chains, `wots_pkGen`, `wots_sign`, and
+  `wots_pkFromSig`, FORS, XMSS, the hypertree, key generation, deterministic
+  pure/internal/pre-hash signing, and verification. `PreHash` covers the
+  Keccak-based pre-hash functions (SHA3-224/256/384/512, SHAKE128,
+  SHAKE256); the SHA-2 pre-hashes are absent.
+- `crates/pqverify-slhdsa/tests/acvp_corpus.rs` (new): runs PQCore's ACVP
+  sample corpus. The corpus is data, read from the sibling checkout; the
+  runner does not link PQCore.
+- `crates/pqverify-pqcore/tests/slhdsa_model.rs` (new): cross-checks the
+  model against PQCore's public keygen/sign/verify API.
+
+Cross-check results against PQCore (public API only):
+
+- Deterministic key generation is byte-identical for all six SHAKE sets.
+- PQCore accepts the PQVerify signature for all six sets (and PQVerify
+  verifies its own signatures).
+- The full deterministic signature is byte-identical on
+  SLH-DSA-SHAKE-128f. Exact equality on the other sets is bounded because
+  PQCore's signing is roughly two orders of magnitude slower (29 s versus
+  0.28 s for SHAKE-128f on the reference host); the ACVP corpus still checks
+  exact signatures for every set.
+
+ACVP sample corpus results (`pqcore/testdata/slhdsa/acvp/`), SHAKE-set
+cases only:
+
+- keyGen: **60/60 pass**, 60 unreachable (the six SHA-2 sets).
+- sigGen: **240/240 pass**, 384 unreachable. Of the passing cases, every
+  deterministic signature for the `f` sets and one per `s` set is reproduced
+  exactly (the slow sets are budgeted), pre-hash cases cover the Keccak
+  pre-hashes, and randomized cases are verified rather than reproduced.
+- sigVer: **212/212 pass**, 292 unreachable.
+- Unreachable total: 736 of 1248 cases, all requiring SHA-2.
+
+Unit tests in `pqverify-slhdsa` (17) include the FIPS 205 encodings, the
+checksum digits, WOTS+ chain round trips, FORS round trips, and an XMSS node
+known answer generated by the independent `slh-dsa-py` model.
+
+Commands run from the repository root, all passing:
+
+```text
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace --all-targets --locked
+```
+
+The workspace test run reports **241 passed, 0 failed, 1 ignored**:
+`pqverify-slhdsa` contributes 17 unit tests and 3 corpus tests, and
+`pqverify-pqcore` 6 cross-check tests.
+
+Limitations recorded honestly:
+
+- The six SHA-2 parameter sets and the SHA-2 pre-hash functions cannot run
+  because PQVerify's primitive layer has no SHA-256/SHA-512, HMAC, or MGF1.
+- `pqcore-slhdsa` keeps WOTS+, FORS, XMSS, hypertree, hashing, and the engine
+  private, so internal stages are cross-checked only through its public
+  keygen/sign/verify outputs, not stage by stage.
+- Exact re-signing of every deterministic case for the slow sets is bounded
+  for runtime reasons; those cases are verified instead.
+- The corpus runner reads the sibling PQCore checkout's test data by path; it
+  does not vendor it.
+- This is cross-implementation and corpus evidence, not ACVP certification,
+  FIPS 205 validation, or a side-channel evaluation.

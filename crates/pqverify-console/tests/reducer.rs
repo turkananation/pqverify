@@ -401,3 +401,36 @@ fn ring_closes_and_wakes_consumers() {
     assert!(!ring.push(3, false));
     assert_eq!(ring.capacity(), 4);
 }
+
+#[test]
+fn acvp_tab_scrolls_with_bracket_keys() {
+    let mut app = App::new(4);
+    assert_eq!(app.acvp_scroll(), 0);
+    // The empty tab renders two guidance lines.
+    assert_eq!(app.acvp_line_count(), 2);
+    assert_eq!(app.handle_key(Key::Char(']')), Action::Redraw);
+    assert_eq!(app.acvp_scroll(), 1);
+    assert_eq!(app.handle_key(Key::Char('[')), Action::Redraw);
+    assert_eq!(app.acvp_scroll(), 0);
+
+    for index in 0..3 {
+        app.apply(Event::Acvp(AcvpSummary {
+            file: format!("file{index}.json"),
+            algorithm: "ML-KEM".to_owned(),
+            groups: 1,
+            cases: 1,
+            passed: 1,
+            failed: 0,
+            unsupported: 0,
+            errors: 0,
+        }));
+    }
+    // Three reports render as six lines plus one TOTAL line.
+    assert_eq!(app.acvp_line_count(), 7);
+    app.handle_key(Key::Char(']'));
+    assert_eq!(app.acvp_scroll(), 6);
+    app.handle_key(Key::Char(']'));
+    assert_eq!(app.acvp_scroll(), 6);
+    app.handle_key(Key::Char('['));
+    assert_eq!(app.acvp_scroll(), 0);
+}

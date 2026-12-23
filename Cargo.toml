@@ -1,6 +1,8 @@
 [workspace]
 members = [
     "crates/pqverify-primitives",
+    "crates/pqverify-mlkem",
+    "crates/pqverify-slhdsa",
     "crates/pqverify-core",
     "crates/pqverify-trace",
     "crates/pqverify-acvp",
@@ -27,6 +29,8 @@ categories = ["cryptography", "no-std", "embedded"]
 
 [workspace.dependencies]
 pqverify-primitives = { path = "crates/pqverify-primitives", version = "=0.1.0" }
+pqverify-mlkem = { path = "crates/pqverify-mlkem", version = "=0.1.0" }
+pqverify-slhdsa = { path = "crates/pqverify-slhdsa", version = "=0.1.0" }
 pqverify-core = { path = "crates/pqverify-core", version = "=0.1.0" }
 pqverify-trace = { path = "crates/pqverify-trace", version = "=0.1.0" }
 pqverify-acvp = { path = "crates/pqverify-acvp", version = "=0.1.0" }
@@ -74,3 +78,15 @@ debug = true
 
 [profile.test]
 overflow-checks = true
+
+[profile.test.package.pqverify-mlkem]
+opt-level = 3
+
+[profile.test.package.pqverify-slhdsa]
+opt-level = 3
+
+[profile.test.package.pqcore-slhdsa]
+opt-level = 3
+
+[profile.test.package.pqverify-primitives]
+opt-level = 3
