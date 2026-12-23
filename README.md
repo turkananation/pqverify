@@ -280,7 +280,7 @@ a certification.
 | --- | --- | --- |
 | Formatting | `cargo fmt --all -- --check` | pass |
 | Lints | `cargo clippy --workspace --all-targets --locked -- -D warnings` | pass |
-| Tests | `cargo test --workspace --all-targets --locked` | 241 passed, 0 failed, 1 ignored (PTY probe) |
+| Tests | `cargo test --workspace --all-targets --locked` | 248 passed, 0 failed, 2 ignored (PTY probe, slow-set exactness) |
 | Doc tests | `cargo test --workspace --doc --locked` | pass (0 doc tests) |
 | ACVP feature matrix | default, `--no-default-features`, `ml-kem-adapter` only, `ml-dsa-adapter` only | pass |
 | Docs | `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked` | pass |
@@ -288,7 +288,7 @@ a certification.
 | No allocation | `scripts/check-no-alloc.sh` | pass: host crates allowlisted, logic crates `no_std`, no explicit `alloc` |
 | No unsafe | `scripts/check-unsafe.sh` | pass: forbid in logic crates; `pqverify-ffi/src/ffi.rs` documented boundary |
 | Source hygiene | `scripts/check-hygiene.sh` | pass: no panic constructs or lint suppressions |
-| Size budget | `scripts/check-size.sh` | last recorded pass: primitives 12,090 B / 16,384 B; core 2,079 B / 8,192 B |
+| Size budget | `scripts/check-size.sh` | last recorded pass: primitives 21,117 B / 24,576 B; core 2,079 B / 8,192 B |
 | C header contract | `scripts/check-headers.sh` | pass: cbindgen diff, C11 smoke syntax, C++17 harness syntax |
 | FFI smoke | `scripts/check-ffi-smoke.sh` | pass: C link/run, C++ link/run, Python ctypes self-test |
 | Deterministic fuzz smoke | `cargo test -p pqverify-acvp -p pqverify-ffi --test fuzz_smoke --locked` | pass: 4 tests |
@@ -322,7 +322,7 @@ pqverify/
 ├── include/pqverify.h          generated C header
 ├── examples/cocotb/            Python ctypes driver
 ├── examples/verilator/         C++ testbench example
-├── testdata/{acvp,kat}/        local reference vectors with provenance
+├── testdata/                  reference vectors (ACVP/KAT, pqtrace, trace)
 ├── tests/ffi_header_smoke.c
 ├── fuzz/fuzz_targets/          optional cargo-fuzz targets
 ├── docs/                       assurance, PQCore integration, Kani matrix,
@@ -335,8 +335,15 @@ pqverify/
 ## Local verification
 
 ```bash
-cargo fmt --all -- --check
+# Format only PQVerify packages: the sibling PQCore checkout is a path
+# dependency and may contain concurrently edited files.
+for crate in pqverify-primitives pqverify-mlkem pqverify-slhdsa pqverify-core \
+    pqverify-trace pqverify-acvp pqverify-ffi pqverify-pqcore pqverify-cosim \
+    pqverify-console; do
+  cargo fmt -p "$crate" -- --check
+done
 cargo clippy --workspace --all-targets --locked -- -D warnings
+scripts/fetch-pqcore-vectors.sh   # checksum-pinned PQCore corpora into testdata/
 cargo test --workspace --all-targets --locked
 cargo test --workspace --doc --locked
 cargo test -p pqverify-acvp --no-default-features --locked

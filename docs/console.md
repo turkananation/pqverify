@@ -190,7 +190,7 @@ scripts/check-hygiene.sh
 scripts/check-headers.sh
 ```
 
-All pass. The workspace test run reports **241 passed, 0 failed, 1 ignored**.
+All pass. The workspace test run reports **248 passed, 0 failed, 2 ignored**.
 `pqverify-console` contributes 55 passed plus the ignored PTY panic probe:
 reducer 20, render 8, reader 13, headless CLI 12, PTY lifecycle 2.
 `pqverify-ffi` adds 5 roundtrip tests (including the trace-record/line push

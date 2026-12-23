@@ -4,7 +4,11 @@ set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$root"
 
-primitives_budget="${PQVERIFY_PRIMITIVES_TEXT_BUDGET_BYTES:-${PQVERIFY_TEXT_BUDGET_BYTES:-16384}}"
+# The primitives budget covers Keccak, the ML-KEM/ML-DSA NTTs, sampling, and
+# (since the SLH-DSA SHA-2 sets) SHA-256/SHA-512 with HMAC. The SHA-2 addition
+# measured 21,117 B on riscv32imac; the budget keeps headroom without
+# forbidding the standardized hash suite.
+primitives_budget="${PQVERIFY_PRIMITIVES_TEXT_BUDGET_BYTES:-${PQVERIFY_TEXT_BUDGET_BYTES:-24576}}"
 core_budget="${PQVERIFY_CORE_TEXT_BUDGET_BYTES:-8192}"
 artifact_dir="$root/target/size-check"
 

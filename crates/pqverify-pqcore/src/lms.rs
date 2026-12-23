@@ -3,7 +3,9 @@
 //! The LMS hash `H` underlies every LM-OTS hash chain. For the SHAKE256
 //! parameter sets PQCore's public `hash_parts` is compared against
 //! `pqverify-primitives`' SHAKE256 over the same concatenated parts. The
-//! SHA-256 sets are not comparable because PQVerify has no SHA-256 primitive.
+//! SHA-256 sets are not compared here: this cross-check is wired to the
+//! SHAKE tweaked hash only (PQVerify now has SHA-256, but this comparison
+//! does not use it).
 
 use pqcore_lms::params::LmsHash;
 use pqverify_primitives::keccak::Shake256;

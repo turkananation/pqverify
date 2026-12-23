@@ -1,8 +1,17 @@
 //! SLH-DSA parameter sets (FIPS 205 Table 2).
 //!
-//! Only the SHAKE parameter sets are defined: PQVerify's primitive layer is
-//! Keccak-based, so the SHA-2 instantiations are out of reach (documented in
-//! `docs/pqcore_integration.md`).
+//! All twelve standardized parameter sets are defined: six SHAKE
+//! instantiations over Keccak and six SHA-2 instantiations over the
+//! `pqverify-primitives` SHA-256/SHA-512 implementation.
+
+/// Hash family instantiated by a parameter set.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum HashFamily {
+    /// SHA-256/SHA-512 with MGF1 and HMAC.
+    Sha2,
+    /// SHAKE256.
+    Shake,
+}
 
 /// Largest `m`, the `H_msg` digest length, across the parameter sets.
 pub(crate) const MAX_DIGEST: usize = 49;
@@ -22,10 +31,11 @@ pub struct Parameters {
     lg_w: usize,
     m: usize,
     len: usize,
+    family: HashFamily,
 }
 
 impl Parameters {
-    const fn new(values: [usize; 9]) -> Self {
+    const fn new(values: [usize; 9], family: HashFamily) -> Self {
         let [n, h, d, h_prime, a, k, lg_w, m, len] = values;
         Self {
             n,
@@ -37,21 +47,57 @@ impl Parameters {
             lg_w,
             m,
             len,
+            family,
         }
     }
 
     /// SLH-DSA-SHAKE-128s.
-    pub const SLH_DSA_SHAKE_128S: Self = Self::new([16, 63, 7, 9, 12, 14, 4, 30, 35]);
+    pub const SLH_DSA_SHAKE_128S: Self =
+        Self::new([16, 63, 7, 9, 12, 14, 4, 30, 35], HashFamily::Shake);
     /// SLH-DSA-SHAKE-128f.
-    pub const SLH_DSA_SHAKE_128F: Self = Self::new([16, 66, 22, 3, 6, 33, 4, 34, 35]);
+    pub const SLH_DSA_SHAKE_128F: Self =
+        Self::new([16, 66, 22, 3, 6, 33, 4, 34, 35], HashFamily::Shake);
     /// SLH-DSA-SHAKE-192s.
-    pub const SLH_DSA_SHAKE_192S: Self = Self::new([24, 63, 7, 9, 14, 17, 4, 39, 51]);
+    pub const SLH_DSA_SHAKE_192S: Self =
+        Self::new([24, 63, 7, 9, 14, 17, 4, 39, 51], HashFamily::Shake);
     /// SLH-DSA-SHAKE-192f.
-    pub const SLH_DSA_SHAKE_192F: Self = Self::new([24, 66, 22, 3, 8, 33, 4, 42, 51]);
+    pub const SLH_DSA_SHAKE_192F: Self =
+        Self::new([24, 66, 22, 3, 8, 33, 4, 42, 51], HashFamily::Shake);
     /// SLH-DSA-SHAKE-256s.
-    pub const SLH_DSA_SHAKE_256S: Self = Self::new([32, 64, 8, 8, 14, 22, 4, 47, 67]);
+    pub const SLH_DSA_SHAKE_256S: Self =
+        Self::new([32, 64, 8, 8, 14, 22, 4, 47, 67], HashFamily::Shake);
     /// SLH-DSA-SHAKE-256f.
-    pub const SLH_DSA_SHAKE_256F: Self = Self::new([32, 68, 17, 4, 9, 35, 4, 49, 67]);
+    pub const SLH_DSA_SHAKE_256F: Self =
+        Self::new([32, 68, 17, 4, 9, 35, 4, 49, 67], HashFamily::Shake);
+
+    /// SLH-DSA-SHA2-128s.
+    pub const SLH_DSA_SHA2_128S: Self =
+        Self::new([16, 63, 7, 9, 12, 14, 4, 30, 35], HashFamily::Sha2);
+    /// SLH-DSA-SHA2-128f.
+    pub const SLH_DSA_SHA2_128F: Self =
+        Self::new([16, 66, 22, 3, 6, 33, 4, 34, 35], HashFamily::Sha2);
+    /// SLH-DSA-SHA2-192s.
+    pub const SLH_DSA_SHA2_192S: Self =
+        Self::new([24, 63, 7, 9, 14, 17, 4, 39, 51], HashFamily::Sha2);
+    /// SLH-DSA-SHA2-192f.
+    pub const SLH_DSA_SHA2_192F: Self =
+        Self::new([24, 66, 22, 3, 8, 33, 4, 42, 51], HashFamily::Sha2);
+    /// SLH-DSA-SHA2-256s.
+    pub const SLH_DSA_SHA2_256S: Self =
+        Self::new([32, 64, 8, 8, 14, 22, 4, 47, 67], HashFamily::Sha2);
+    /// SLH-DSA-SHA2-256f.
+    pub const SLH_DSA_SHA2_256F: Self =
+        Self::new([32, 68, 17, 4, 9, 35, 4, 49, 67], HashFamily::Sha2);
+
+    /// All six standardized SHA-2 parameter sets.
+    pub const ALL_SHA2: [Self; 6] = [
+        Self::SLH_DSA_SHA2_128S,
+        Self::SLH_DSA_SHA2_128F,
+        Self::SLH_DSA_SHA2_192S,
+        Self::SLH_DSA_SHA2_192F,
+        Self::SLH_DSA_SHA2_256S,
+        Self::SLH_DSA_SHA2_256F,
+    ];
 
     /// All six standardized SHAKE parameter sets.
     pub const ALL_SHAKE: [Self; 6] = [
@@ -109,6 +155,12 @@ impl Parameters {
     #[must_use]
     pub const fn m(&self) -> usize {
         self.m
+    }
+
+    /// Returns the hash family.
+    #[must_use]
+    pub const fn family(&self) -> HashFamily {
+        self.family
     }
 
     /// Returns the WOTS+ chain count `len`.
@@ -204,11 +256,15 @@ mod tests {
             assert_eq!(params.secret_key_bytes(), 4 * params.n());
         }
         assert_eq!(Parameters::ALL_SHAKE.len(), 6);
+        assert_eq!(Parameters::ALL_SHA2.len(), 6);
     }
 
     #[test]
     fn derived_lengths_are_consistent() {
-        for params in Parameters::ALL_SHAKE {
+        for params in Parameters::ALL_SHAKE
+            .into_iter()
+            .chain(Parameters::ALL_SHA2)
+        {
             assert_eq!(params.h(), params.d() * params.h_prime());
             assert_eq!(
                 params.wots_len(),

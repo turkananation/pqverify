@@ -14,12 +14,13 @@
 //! - [`sign_deterministic`] is the pure interface with `opt_rand = PK.seed`.
 //! - [`sign_internal_deterministic`] signs a pre-formatted message.
 //! - [`sign_hash_deterministic`] is the pre-hash interface for the
-//!   Keccak-based pre-hash functions in [`PreHash`].
+//!   functions in [`PreHash`].
 //! - [`verify`], [`verify_internal`], and [`verify_hash`] are the matching
 //!   verification entry points.
 //!
-//! The SHA-2 parameter sets are not implemented because PQVerify's primitive
-//! layer has no SHA-256/SHA-512, HMAC, or MGF1; see `docs/pqcore_integration.md`.
+//! All twelve FIPS 205 parameter sets are supported: the six SHAKE sets over
+//! Keccak and the six SHA-2 sets over `pqverify-primitives`' SHA-256/SHA-512,
+//! HMAC, and MGF1.
 
 #![no_std]
 #![forbid(unsafe_code)]
@@ -46,10 +47,11 @@ mod wots;
 mod xmss;
 
 pub use address::{ADDRESS_BYTES, Address, AddressType, COMPRESSED_ADDRESS_BYTES};
-pub use params::Parameters;
+pub use params::{HashFamily, Parameters};
 pub use wots::base_2b;
 
 use pqverify_primitives::keccak::KeccakSponge;
+use pqverify_primitives::sha2::{sha224, sha256, sha384, sha512, sha512_224, sha512_256};
 use pqverify_primitives::{Error, Result};
 
 use crate::hash::Hashes;
@@ -91,12 +93,21 @@ fn write_nodes(out: &mut [u8], nodes: &[&Node]) -> Result<()> {
     Ok(())
 }
 
-/// Pre-hash functions reachable with PQVerify's Keccak primitives.
-///
-/// The SHA-2 pre-hash functions (SHA2-224/256/384/512/512-224/512-256) are not
-/// represented because PQVerify has no SHA-2 implementation.
+/// Pre-hash functions supported by the SLH-DSA pre-hash interface.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PreHash {
+    /// SHA-224.
+    Sha224,
+    /// SHA-256.
+    Sha256,
+    /// SHA-384.
+    Sha384,
+    /// SHA-512.
+    Sha512,
+    /// SHA-512/224.
+    Sha512_224,
+    /// SHA-512/256.
+    Sha512_256,
     /// SHA3-224.
     Sha3_224,
     /// SHA3-256.
@@ -112,10 +123,34 @@ pub enum PreHash {
 }
 
 impl PreHash {
+    /// Every supported pre-hash function.
+    pub const ALL: [Self; 12] = [
+        Self::Sha224,
+        Self::Sha256,
+        Self::Sha384,
+        Self::Sha512,
+        Self::Sha512_224,
+        Self::Sha512_256,
+        Self::Sha3_224,
+        Self::Sha3_256,
+        Self::Sha3_384,
+        Self::Sha3_512,
+        Self::Shake128,
+        Self::Shake256,
+    ];
+}
+
+impl PreHash {
     /// Returns the 11-byte NIST object identifier encoded into `M'`.
     #[must_use]
     pub const fn oid(self) -> [u8; 11] {
         let last = match self {
+            Self::Sha256 => 0x01,
+            Self::Sha384 => 0x02,
+            Self::Sha512 => 0x03,
+            Self::Sha224 => 0x04,
+            Self::Sha512_224 => 0x05,
+            Self::Sha512_256 => 0x06,
             Self::Sha3_224 => 0x07,
             Self::Sha3_256 => 0x08,
             Self::Sha3_384 => 0x09,
@@ -132,23 +167,27 @@ impl PreHash {
     #[must_use]
     pub const fn digest_bytes(self) -> usize {
         match self {
-            Self::Sha3_224 => 28,
-            Self::Sha3_256 => 32,
-            Self::Sha3_384 => 48,
-            Self::Sha3_512 => 64,
-            Self::Shake128 => 32,
-            Self::Shake256 => 64,
+            Self::Sha224 | Self::Sha512_224 | Self::Sha3_224 => 28,
+            Self::Sha256 | Self::Sha512_256 | Self::Sha3_256 | Self::Shake128 => 32,
+            Self::Sha384 | Self::Sha3_384 => 48,
+            Self::Sha512 | Self::Sha3_512 | Self::Shake256 => 64,
         }
     }
 
-    const fn sponge(self) -> (usize, u8) {
+    const fn sponge(self) -> Option<(usize, u8)> {
         match self {
-            Self::Sha3_224 => (144, 0x06),
-            Self::Sha3_256 => (136, 0x06),
-            Self::Sha3_384 => (104, 0x06),
-            Self::Sha3_512 => (72, 0x06),
-            Self::Shake128 => (168, 0x1F),
-            Self::Shake256 => (136, 0x1F),
+            Self::Sha3_224 => Some((144, 0x06)),
+            Self::Sha3_256 => Some((136, 0x06)),
+            Self::Sha3_384 => Some((104, 0x06)),
+            Self::Sha3_512 => Some((72, 0x06)),
+            Self::Shake128 => Some((168, 0x1F)),
+            Self::Shake256 => Some((136, 0x1F)),
+            Self::Sha224
+            | Self::Sha256
+            | Self::Sha384
+            | Self::Sha512
+            | Self::Sha512_224
+            | Self::Sha512_256 => None,
         }
     }
 
@@ -162,7 +201,17 @@ impl PreHash {
         if out.len() != self.digest_bytes() {
             return Err(invalid());
         }
-        let (rate, domain) = self.sponge();
+        let Some((rate, domain)) = self.sponge() else {
+            return match self {
+                Self::Sha224 => copy_into(out, &sha224(&[message])),
+                Self::Sha256 => copy_into(out, &sha256(&[message])),
+                Self::Sha384 => copy_into(out, &sha384(&[message])),
+                Self::Sha512 => copy_into(out, &sha512(&[message])),
+                Self::Sha512_224 => copy_into(out, &sha512_224(&[message])),
+                Self::Sha512_256 => copy_into(out, &sha512_256(&[message])),
+                _ => Err(internal()),
+            };
+        };
         let mut sponge = KeccakSponge::new(rate, domain)?;
         sponge.absorb(message)?;
         sponge.finalize()?;
@@ -529,33 +578,37 @@ mod tests {
 
     #[test]
     fn keygen_sign_verify_round_trip() -> Result<()> {
-        let params = Parameters::SLH_DSA_SHAKE_128F;
-        let n = params.n();
-        let seed_bytes = seeds(1, n);
-        let prf_bytes = seeds(2, n);
-        let pk_bytes = seeds(3, n);
-        let mut sk = [0_u8; 64];
-        let mut pk = [0_u8; 32];
-        keygen(
-            params,
-            seed_bytes.get(..n).unwrap_or(&[]),
-            prf_bytes.get(..n).unwrap_or(&[]),
-            pk_bytes.get(..n).unwrap_or(&[]),
-            &mut sk,
-            &mut pk,
-        )?;
+        for params in [
+            Parameters::SLH_DSA_SHAKE_128F,
+            Parameters::SLH_DSA_SHA2_128F,
+        ] {
+            let n = params.n();
+            let seed_bytes = seeds(1, n);
+            let prf_bytes = seeds(2, n);
+            let pk_bytes = seeds(3, n);
+            let mut sk = [0_u8; 64];
+            let mut pk = [0_u8; 32];
+            keygen(
+                params,
+                seed_bytes.get(..n).unwrap_or(&[]),
+                prf_bytes.get(..n).unwrap_or(&[]),
+                pk_bytes.get(..n).unwrap_or(&[]),
+                &mut sk,
+                &mut pk,
+            )?;
 
-        let message = b"pqverify slhdsa golden model";
-        let mut signature = [0_u8; 17088];
-        sign_deterministic(params, &sk, message, CONTEXT, &mut signature)?;
-        assert!(verify(params, &pk, message, CONTEXT, &signature)?);
-        assert!(!verify(params, &pk, b"other message", CONTEXT, &signature)?);
+            let message = b"pqverify slhdsa golden model";
+            let mut signature = [0_u8; 17088];
+            sign_deterministic(params, &sk, message, CONTEXT, &mut signature)?;
+            assert!(verify(params, &pk, message, CONTEXT, &signature)?);
+            assert!(!verify(params, &pk, b"other message", CONTEXT, &signature)?);
 
-        let mut tampered = signature;
-        if let Some(byte) = tampered.last_mut() {
-            *byte ^= 0x01;
+            let mut tampered = signature;
+            if let Some(byte) = tampered.last_mut() {
+                *byte ^= 0x01;
+            }
+            assert!(!verify(params, &pk, message, CONTEXT, &tampered)?);
         }
-        assert!(!verify(params, &pk, message, CONTEXT, &tampered)?);
         Ok(())
     }
 
@@ -578,14 +631,7 @@ mod tests {
         sign_internal_deterministic(params, &sk, b"internal", &mut signature)?;
         assert!(verify_internal(params, &pk, b"internal", &signature)?);
 
-        for prehash in [
-            PreHash::Sha3_224,
-            PreHash::Sha3_256,
-            PreHash::Sha3_384,
-            PreHash::Sha3_512,
-            PreHash::Shake128,
-            PreHash::Shake256,
-        ] {
+        for prehash in PreHash::ALL {
             sign_hash_deterministic(
                 params,
                 &sk,

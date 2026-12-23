@@ -2,16 +2,16 @@
 //!
 //! PQCore's WOTS+, FORS, XMSS, and hypertree modules are private, so the
 //! comparison is made at the public boundaries: deterministic key generation
-//! for every SHAKE parameter set, PQCore verification of PQVerify signatures
-//! for every set, and full deterministic signature equality on
-//! SLH-DSA-SHAKE-128f (PQCore's signing is two orders of magnitude slower, so
+//! for every SHAKE parameter set plus SLH-DSA-SHA2-128f, PQCore verification
+//! of PQVerify signatures for every compared set, and full deterministic
+//! signature equality on SLH-DSA-SHAKE-128f (PQCore's signing is two orders of magnitude slower, so
 //! exact equality is bounded to one set; exact signatures for every set are
 //! covered by the ACVP corpus test). No PQCore internal is copied.
 
 use pqcore_secret::SecretBytes;
 use pqcore_slhdsa::{
-    PublicKey, SignatureBytes, SlhDsaShake128f, SlhDsaShake128s, SlhDsaShake192f, SlhDsaShake192s,
-    SlhDsaShake256f, SlhDsaShake256s,
+    PublicKey, SignatureBytes, SlhDsaSha2_128f, SlhDsaShake128f, SlhDsaShake128s, SlhDsaShake192f,
+    SlhDsaShake192s, SlhDsaShake256f, SlhDsaShake256s,
 };
 use pqverify_slhdsa::{Parameters, keygen, sign_deterministic, verify};
 
@@ -150,5 +150,16 @@ set_case!(
     64,
     128,
     49856,
+    false
+);
+
+set_case!(
+    sha2_128f_keygen_and_pqcore_verify_match,
+    SlhDsaSha2_128f,
+    Parameters::SLH_DSA_SHA2_128F,
+    16,
+    32,
+    64,
+    17088,
     false
 );

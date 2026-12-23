@@ -388,3 +388,70 @@ Limitations recorded honestly:
   does not vendor it.
 - This is cross-implementation and corpus evidence, not ACVP certification,
   FIPS 205 validation, or a side-channel evaluation.
+
+## Result: SHA-2 SLH-DSA sets, pinned corpora, and slow-set exactness
+
+Status: implemented. This slice closes the limitations recorded for the
+SLH-DSA golden model: the SHA-2 hash suite, every pre-hash interface, corpus
+independence from the sibling checkout, and exact re-signing of the slow sets
+behind an ignored test.
+
+Changes:
+
+- `crates/pqverify-primitives/src/sha2.rs` (new): SHA-256 and SHA-512 with the
+  SHA-224/384/512-224/512-256 initial states, plus HMAC-SHA-256 and
+  HMAC-SHA-512 (FIPS 180-4, FIPS 198-1). Streaming and one-shot APIs, `no_std`,
+  allocation-free, no unsafe code, no panicking constructs; the constants are
+  the FIPS fractional-root values and are checked by FIPS/RFC 4231 KATs.
+- `crates/pqverify-slhdsa`: all twelve FIPS 205 parameter sets, the SHA-2 hash
+  suite (compressed addresses, block-size zero padding of `PK.seed`, HMAC
+  `PRF_msg`, MGF1 `T`/`H_msg`), and all twelve pre-hash functions.
+- `scripts/fetch-pqcore-vectors.sh` (new) plus
+  `testdata/pqcore-vectors.sha256`: copies the 13 corpus files the tests read
+  from a PQCore checkout and verifies each SHA-256 pin. The corpus tests read
+  `testdata/pqcore-vectors/` and fail with an explicit message when it is
+  absent. The corpus is 102 MiB, so it is fetched rather than vendored, and
+  `testdata/pqcore-vectors/` is ignored by git.
+
+ACVP sample corpus: every one of the **1,248 cases is reachable and passes** -
+keyGen 120/120, sigGen 624/624, sigVer 504/504 - across all twelve parameter
+sets and the external pure, external pre-hash, and internal interfaces. Each
+set contributes 10 keyGen, 52 sigGen, and 42 sigVer cases; per set the sigGen
+split is 14 external pure, 24 external pre-hash (12 deterministic + 12
+randomized), and 14 internal (7 + 7), and the sigVer split is 14 per
+interface.
+
+PQCore cross-check (`crates/pqverify-pqcore/tests/slhdsa_model.rs`): the six
+SHAKE sets keep their existing keygen equality, PQCore acceptance of the
+PQVerify signature, and exact 128f signature equality, and SLH-DSA-SHA2-128f
+is added for keygen equality plus PQCore acceptance of the PQVerify
+signature. Exact SHA-2 signature equality against PQCore is not added
+because PQCore's signing is about two orders of magnitude slower than the
+model's; the ACVP corpus checks exact SHA-2 signatures instead.
+
+Slow sets: `slow_set_exact_signatures` in
+`crates/pqverify-slhdsa/tests/acvp_corpus.rs` is `#[ignore]`d and reproduces
+every deterministic signature exactly (budget removed). Measured runtime:
+about 13 minutes 20 seconds (800 s). Command:
+
+```text
+cargo test --release -p pqverify-slhdsa --test acvp_corpus --locked -- --ignored
+```
+
+Size budget: the SHA-2 addition grew the `pqverify-primitives` text section
+from 12,090 B to 21,117 B on riscv32imac, so `scripts/check-size.sh` now uses
+a 24,576 B primitives budget (documented in the script and README). The
+`pqverify-core` budget is unchanged.
+
+Limitations recorded honestly:
+
+- `pqcore-slhdsa` keeps WOTS+, FORS, XMSS, hypertree, hashing, and the engine
+  private, so internal stages remain cross-checked only through its public
+  keygen/sign/verify outputs, not stage by stage.
+- The corpus runner reads a fetched, checksum-pinned copy; it does not vendor
+  the 102 MiB into git.
+- The slow-set exact test takes about 13 minutes 20 seconds (800 s); the default corpus test
+  reproduces one slow-set signature per set and verifies the rest.
+- Fuzzing and unit tests are smoke/regression evidence, not a coverage claim.
+- This is cross-implementation and corpus evidence, not ACVP certification,
+  FIPS 205 validation, or a side-channel evaluation.

@@ -1,7 +1,9 @@
 //! XMSS hash-function and WOTS+ digit agreement with `pqcore-xmss`.
 //!
-//! Only the SHAKE256 parameter sets are comparable: PQVerify has no SHA-256
-//! primitive. For those sets the SP 800-208 domain prefix, hash function, and
+//! Only the SHAKE256 parameter sets are compared: this cross-check implements
+//! the SP 800-208 SHAKE tweaked hash, while the SHA-256 sets would need the
+//! SHA-2 tweaked-hash wiring (PQVerify now has SHA-256, but this comparison
+//! does not use it). For the SHAKE sets the domain prefix, hash function, and
 //! one WOTS+ chain are recomputed with `pqverify-primitives`' SHAKE256 and
 //! compared against PQCore's public `hash` and `wots` functions.
 //!

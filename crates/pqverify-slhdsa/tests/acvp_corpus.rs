@@ -1,12 +1,11 @@
 //! Runs PQCore's checked-in SLH-DSA ACVP sample corpus against PQVerify's
-//! golden model, for the SHAKE parameter sets.
+//! golden model, for all twelve parameter sets.
 //!
-//! Reachable cases: key generation for all SHAKE sets, pure/internal
-//! deterministic signing (exact signature), pre-hash signing for the
-//! Keccak-based pre-hash functions, and verification for the pure, internal,
-//! and Keccak pre-hash interfaces. The SHA-2 parameter sets and the SHA-2
-//! pre-hash functions are unreachable because PQVerify has no SHA-2
-//! implementation; they are counted, not silently skipped.
+//! Every case is reachable now that both hash families and all twelve
+//! pre-hash functions are implemented: key generation, deterministic signing
+//! (exact signature, with a runtime budget for the slow sets), randomized
+//! signing (verified), and verification for the pure, internal, and pre-hash
+//! interfaces.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -43,7 +42,15 @@ enum CorpusError {
 type CorpusResult<T> = Result<T, CorpusError>;
 
 fn corpus_dir() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../pqcore/testdata/slhdsa/acvp")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/pqcore-vectors/slhdsa/acvp")
+}
+
+fn require_corpus(directory: &Path) {
+    assert!(
+        directory.is_dir(),
+        "PQCore vector corpus missing at {}; run scripts/fetch-pqcore-vectors.sh",
+        directory.display()
+    );
 }
 
 fn hex_bytes(text: &str) -> CorpusResult<Vec<u8>> {
@@ -112,6 +119,12 @@ fn read_json(path: &Path) -> CorpusResult<Value> {
 
 fn parameter_set(name: &str) -> Option<Parameters> {
     match name {
+        "SLH-DSA-SHA2-128s" => Some(Parameters::SLH_DSA_SHA2_128S),
+        "SLH-DSA-SHA2-128f" => Some(Parameters::SLH_DSA_SHA2_128F),
+        "SLH-DSA-SHA2-192s" => Some(Parameters::SLH_DSA_SHA2_192S),
+        "SLH-DSA-SHA2-192f" => Some(Parameters::SLH_DSA_SHA2_192F),
+        "SLH-DSA-SHA2-256s" => Some(Parameters::SLH_DSA_SHA2_256S),
+        "SLH-DSA-SHA2-256f" => Some(Parameters::SLH_DSA_SHA2_256F),
         "SLH-DSA-SHAKE-128s" => Some(Parameters::SLH_DSA_SHAKE_128S),
         "SLH-DSA-SHAKE-128f" => Some(Parameters::SLH_DSA_SHAKE_128F),
         "SLH-DSA-SHAKE-192s" => Some(Parameters::SLH_DSA_SHAKE_192S),
@@ -124,6 +137,12 @@ fn parameter_set(name: &str) -> Option<Parameters> {
 
 fn prehash(name: &str) -> Option<PreHash> {
     match name {
+        "SHA2-224" => Some(PreHash::Sha224),
+        "SHA2-256" => Some(PreHash::Sha256),
+        "SHA2-384" => Some(PreHash::Sha384),
+        "SHA2-512" => Some(PreHash::Sha512),
+        "SHA2-512/224" => Some(PreHash::Sha512_224),
+        "SHA2-512/256" => Some(PreHash::Sha512_256),
         "SHA3-224" => Some(PreHash::Sha3_224),
         "SHA3-256" => Some(PreHash::Sha3_256),
         "SHA3-384" => Some(PreHash::Sha3_384),
@@ -279,6 +298,10 @@ fn verify_corpus_signature(case: &SignatureCase<'_>) -> CorpusResult<()> {
 }
 
 fn run_siggen(directory: &Path, tally: &mut Tally) -> CorpusResult<()> {
+    run_siggen_with(directory, tally, false)
+}
+
+fn run_siggen_with(directory: &Path, tally: &mut Tally, exact_all_slow: bool) -> CorpusResult<()> {
     let prompt = read_json(&directory.join("prompt.json"))?;
     let results = read_json(&directory.join("expectedResults.json"))?;
     let prompt_groups = array(object(&prompt)?, "testGroups")?;
@@ -287,8 +310,9 @@ fn run_siggen(directory: &Path, tally: &mut Tally) -> CorpusResult<()> {
         return Err(CorpusError::Schema);
     }
     // Exact re-signing of every slow-set case would take many minutes; one
-    // case per slow set is reproduced and the rest are verified.
-    let mut slow_exact_budget = 3_usize;
+    // case per slow set is reproduced and the rest are verified. The
+    // `slow_set_exact_signatures` ignored test removes this budget.
+    let mut slow_exact_budget = if exact_all_slow { usize::MAX } else { 6 };
     for (prompt_group, result_group) in prompt_groups.iter().zip(result_groups.iter()) {
         let prompt_group = object(prompt_group)?;
         let Some(params) = parameter_set(string(prompt_group, "parameterSet")?) else {
@@ -415,31 +439,53 @@ fn run_sigver(directory: &Path, tally: &mut Tally) -> CorpusResult<()> {
 
 #[test]
 fn pqcore_slhdsa_acvp_keygen_passes() {
+    require_corpus(&corpus_dir());
     let mut tally = Tally::default();
     let result = run_keygen(&corpus_dir().join("SLH-DSA-keyGen-FIPS205"), &mut tally);
     assert!(result.is_ok(), "SLH-DSA keyGen failed: {result:?}");
-    assert_eq!(tally.passed, 60, "{tally:?}");
-    assert_eq!(tally.unreachable, 60, "{tally:?}");
+    assert_eq!(tally.passed, 120, "{tally:?}");
+    assert_eq!(tally.unreachable, 0, "{tally:?}");
 }
 
 #[test]
 fn pqcore_slhdsa_acvp_siggen_passes() {
+    require_corpus(&corpus_dir());
     let mut tally = Tally::default();
     let result = run_siggen(&corpus_dir().join("SLH-DSA-sigGen-FIPS205"), &mut tally);
     assert!(result.is_ok(), "SLH-DSA sigGen failed: {result:?}");
-    // Every SHAKE-set case that does not need a SHA-2 pre-hash.
-    assert_eq!(tally.passed, 240, "{tally:?}");
-    // 312 cases of the six SHA-2 sets plus 72 SHA-2 pre-hash cases.
-    assert_eq!(tally.unreachable, 384, "{tally:?}");
+    assert_eq!(tally.passed, 624, "{tally:?}");
+    assert_eq!(tally.unreachable, 0, "{tally:?}");
+}
+
+/// Exact re-signing of every deterministic `s`-set signature.
+///
+/// The `s` sets are the slow ones; the default corpus test reproduces one per
+/// set and verifies the rest. Run this explicitly (minutes of work):
+///
+/// ```text
+/// cargo test --release -p pqverify-slhdsa --test acvp_corpus --locked -- --ignored
+/// ```
+#[test]
+#[ignore = "slow: exact re-signing of every deterministic s-set signature; run with --release --ignored"]
+fn slow_set_exact_signatures() {
+    require_corpus(&corpus_dir());
+    let mut tally = Tally::default();
+    let result = run_siggen_with(
+        &corpus_dir().join("SLH-DSA-sigGen-FIPS205"),
+        &mut tally,
+        true,
+    );
+    assert!(result.is_ok(), "SLH-DSA slow sigGen failed: {result:?}");
+    assert_eq!(tally.passed, 624, "{tally:?}");
+    assert_eq!(tally.unreachable, 0, "{tally:?}");
 }
 
 #[test]
 fn pqcore_slhdsa_acvp_sigver_passes() {
+    require_corpus(&corpus_dir());
     let mut tally = Tally::default();
     let result = run_sigver(&corpus_dir().join("SLH-DSA-sigVer-FIPS205"), &mut tally);
     assert!(result.is_ok(), "SLH-DSA sigVer failed: {result:?}");
-    // Every SHAKE-set case that does not need a SHA-2 pre-hash.
-    assert_eq!(tally.passed, 212, "{tally:?}");
-    // 252 cases of the six SHA-2 sets plus 40 SHA-2 pre-hash cases.
-    assert_eq!(tally.unreachable, 292, "{tally:?}");
+    assert_eq!(tally.passed, 504, "{tally:?}");
+    assert_eq!(tally.unreachable, 0, "{tally:?}");
 }

@@ -13,6 +13,11 @@
 - SLH-DSA SHAKE golden model (`pqverify-slhdsa`) covering addresses, WOTS+,
   FORS, XMSS, and the hypertree, cross-checked against PQCore and the ACVP
   sample corpus.
+- SHA-256, SHA-512, their truncated variants, and HMAC in
+  `pqverify-primitives`, enabling the six SHA-2 SLH-DSA parameter sets and
+  every ACVP pre-hash interface.
+- Checksum-pinned PQCore vector corpus (`scripts/fetch-pqcore-vectors.sh`)
+  so tests do not silently depend on a sibling checkout.
 - Console ACVP scrolling (`[` / `]`), Unix-socket and shared-memory live trace
   transports, and `pqtrace` fuzz targets.
 - Keccak-f[1600], SHAKE128/256, SHA3-256, ML-KEM and ML-DSA NTT/INTT and

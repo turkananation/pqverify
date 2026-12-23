@@ -24,6 +24,7 @@ pub mod keccak;
 pub mod ntt;
 pub mod sampling;
 pub mod secret;
+pub mod sha2;
 
 #[cfg(kani)]
 #[path = "../kani/proofs.rs"]

@@ -45,7 +45,15 @@ enum CorpusError {
 type CorpusResult<T> = Result<T, CorpusError>;
 
 fn corpus_dir() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../pqcore/testdata/mlkem")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/pqcore-vectors/mlkem")
+}
+
+fn require_corpus(directory: &Path) {
+    assert!(
+        directory.is_dir(),
+        "PQCore vector corpus missing at {}; run scripts/fetch-pqcore-vectors.sh",
+        directory.display()
+    );
 }
 
 fn hex_bytes(text: &str) -> CorpusResult<Vec<u8>> {
@@ -413,6 +421,7 @@ fn run_acvp_encapdecap(directory: &Path) -> CorpusResult<usize> {
 
 #[test]
 fn pqcore_mlkem_kat_corpus_passes() {
+    require_corpus(&corpus_dir());
     let result = run_kat_corpus();
     assert!(result.is_ok(), "KAT corpus failed: {result:?}");
     assert_eq!(result.unwrap_or(0), 3000);
@@ -420,6 +429,7 @@ fn pqcore_mlkem_kat_corpus_passes() {
 
 #[test]
 fn pqcore_mlkem_acvp_corpus_passes() {
+    require_corpus(&corpus_dir());
     let directory = corpus_dir().join("acvp");
     let keygen = run_acvp_keygen(&directory.join("ML-KEM-keyGen-FIPS203"));
     assert!(keygen.is_ok(), "ACVP keyGen failed: {keygen:?}");
