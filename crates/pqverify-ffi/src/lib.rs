@@ -31,7 +31,8 @@ pub use error::{
 pub use ffi::{
     pqverify_abi_version, pqverify_engine_create, pqverify_engine_destroy, pqverify_engine_digest,
     pqverify_engine_finish, pqverify_engine_push, pqverify_engine_push_trace_line,
-    pqverify_engine_push_trace_record, pqverify_engine_reset, pqverify_sha3_256,
+    pqverify_engine_push_trace_line_n, pqverify_engine_push_trace_record, pqverify_engine_reset,
+    pqverify_sha3_256,
 };
 pub use types::{
     PQVERIFY_CHECKPOINT_DIGEST_BYTES, PQVERIFY_MISMATCH_DIGEST, PQVERIFY_MISMATCH_NONE,

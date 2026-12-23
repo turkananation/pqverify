@@ -28,6 +28,11 @@
   ML-DSA reference adapters.
 - C ABI with opaque engine handles, `repr(C)` checkpoint/summary types, and a
   cbindgen-generated header.
+- `pqverify_engine_push_trace_line_n`, a bounded trace-line entry point taking
+  an explicit length: no NUL requirement, no scan past `line_len`, embedded
+  NULs treated as ordinary bytes, and the 4096-byte line bound enforced before
+  the pointer is read. `pqverify_engine_push_trace_line` is kept and
+  documented as deprecated.
 - Cocotb and Verilator host examples.
 - Kani harnesses for primitive arithmetic and core state machines.
 - Review packets and a documented claim boundary.

@@ -60,6 +60,13 @@ Functions:
 - `pqverify_engine_reset(*mut PqverifyEngine, *mut PqverifyError) -> i32`
 - `pqverify_engine_push(engine, *const PqverifyCheckpoint,
   *const PqverifyCheckpoint, *mut u32, *mut PqverifyError) -> i32`
+- `pqverify_engine_push_trace_record(engine, *const PqverifyTraceRecord,
+  *mut PqverifyTraceState, *mut PqverifyError) -> i32`
+- `pqverify_engine_push_trace_line(engine, *const c_char,
+  *mut PqverifyTraceState, *mut PqverifyError) -> i32` (deprecated, unbounded
+  NUL scan)
+- `pqverify_engine_push_trace_line_n(engine, *const c_char, usize,
+  *mut PqverifyTraceState, *mut PqverifyError) -> i32` (bounded, preferred)
 - `pqverify_engine_finish(engine, *mut PqverifySummary, *mut PqverifyError) -> i32`
 - `pqverify_engine_digest(*const PqverifyEngine, *mut u8, *mut PqverifyError) -> i32`
 - `pqverify_sha3_256(*const u8, usize, *mut u8, *mut PqverifyError) -> i32`

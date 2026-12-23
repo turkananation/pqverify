@@ -369,6 +369,9 @@ int32_t pqverify_engine_push_trace_record(struct pqverify_engine_t *engine,
  * whitespace separated. It has the same lockstep pairing and latch semantics
  * as [`pqverify_engine_push_trace_record`].
  *
+ * Deprecated: the NUL scan is unbounded. Prefer
+ * [`pqverify_engine_push_trace_line_n`], which takes an explicit length.
+ *
  * # Safety
  *
  * `engine` must be null or a live handle returned by [`pqverify_engine_create`].
@@ -380,6 +383,29 @@ int32_t pqverify_engine_push_trace_line(struct pqverify_engine_t *engine,
                                         const char *line,
                                         struct pqverify_trace_state_t *state_out,
                                         struct pqverify_error_t *out_error);
+
+/**
+ * Pushes one `stage sequence kind digest` trace line of explicit length.
+ *
+ * Identical parsing, lockstep pairing and latch semantics as
+ * [`pqverify_engine_push_trace_line`], but `line` does not need a NUL
+ * terminator and is never scanned past `line_len`. Embedded NUL bytes are
+ * ordinary bytes and fail the hexadecimal field parser. `line_len` above
+ * 4096, the pqtrace line bound, is rejected before the pointer is read.
+ *
+ * # Safety
+ *
+ * `engine` must be null or a live handle returned by [`pqverify_engine_create`].
+ * `line` must be null only when `line_len` is zero; otherwise it must be valid
+ * for reading `line_len` bytes. `state_out` must be null or valid for writing
+ * one [`PqverifyTraceState`]. `out_error` must be null or valid for writing
+ * one [`PqverifyError`].
+ */
+int32_t pqverify_engine_push_trace_line_n(struct pqverify_engine_t *engine,
+                                          const char *line,
+                                          uintptr_t line_len,
+                                          struct pqverify_trace_state_t *state_out,
+                                          struct pqverify_error_t *out_error);
 
 /**
  * Finalizes a session and writes its summary.

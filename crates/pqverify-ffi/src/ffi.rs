@@ -24,8 +24,9 @@ const DETAIL_INPUT_TOO_LARGE: u32 = 0x0705;
 const DETAIL_INVALID_TRACE_LINE: u32 = 0x0706;
 const DETAIL_TRACE_LINE_TOO_LONG: u32 = 0x0707;
 
-/// Maximum accepted trace-line length, matching a bounded checkpoint line.
-const MAX_TRACE_LINE_BYTES: usize = 256;
+/// Maximum accepted trace-line length, matching `pqverify-trace`'s
+/// `MAX_LINE_BYTES` for one pqtrace line.
+const MAX_TRACE_LINE_BYTES: usize = 4096;
 
 /// Returns the PQVerify C ABI layout version.
 #[unsafe(no_mangle)]
@@ -137,6 +138,9 @@ pub unsafe extern "C" fn pqverify_engine_push_trace_record(
 /// whitespace separated. It has the same lockstep pairing and latch semantics
 /// as [`pqverify_engine_push_trace_record`].
 ///
+/// Deprecated: the NUL scan is unbounded. Prefer
+/// [`pqverify_engine_push_trace_line_n`], which takes an explicit length.
+///
 /// # Safety
 ///
 /// `engine` must be null or a live handle returned by [`pqverify_engine_create`].
@@ -152,6 +156,35 @@ pub unsafe extern "C" fn pqverify_engine_push_trace_line(
 ) -> i32 {
     // SAFETY: pointer validity is part of the caller contract and checked in the impl.
     let result = unsafe { push_trace_line_impl(engine, line, state_out) };
+    // SAFETY: out_error is null or writable per this function's contract.
+    unsafe { finish_status(out_error, result) }
+}
+
+/// Pushes one `stage sequence kind digest` trace line of explicit length.
+///
+/// Identical parsing, lockstep pairing and latch semantics as
+/// [`pqverify_engine_push_trace_line`], but `line` does not need a NUL
+/// terminator and is never scanned past `line_len`. Embedded NUL bytes are
+/// ordinary bytes and fail the hexadecimal field parser. `line_len` above
+/// 4096, the pqtrace line bound, is rejected before the pointer is read.
+///
+/// # Safety
+///
+/// `engine` must be null or a live handle returned by [`pqverify_engine_create`].
+/// `line` must be null only when `line_len` is zero; otherwise it must be valid
+/// for reading `line_len` bytes. `state_out` must be null or valid for writing
+/// one [`PqverifyTraceState`]. `out_error` must be null or valid for writing
+/// one [`PqverifyError`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pqverify_engine_push_trace_line_n(
+    engine: *mut PqverifyEngine,
+    line: *const c_char,
+    line_len: usize,
+    state_out: *mut PqverifyTraceState,
+    out_error: *mut PqverifyError,
+) -> i32 {
+    // SAFETY: pointer validity is part of the caller contract and checked in the impl.
+    let result = unsafe { push_trace_line_n_impl(engine, line, line_len, state_out) };
     // SAFETY: out_error is null or writable per this function's contract.
     unsafe { finish_status(out_error, result) }
 }
@@ -293,6 +326,26 @@ unsafe fn push_trace_line_impl(
     Ok(())
 }
 
+unsafe fn push_trace_line_n_impl(
+    engine_pointer: *mut PqverifyEngine,
+    line_pointer: *const c_char,
+    line_len: usize,
+    state_out: *mut PqverifyTraceState,
+) -> Result<()> {
+    // SAFETY: engine_pointer is valid or null per caller contract and checked here.
+    let engine = unsafe { engine_mut(engine_pointer) }?;
+    if state_out.is_null() {
+        return Err(Error::invalid_argument(DETAIL_NULL_OUTPUT));
+    }
+    // SAFETY: line_pointer is valid for line_len bytes or null per caller contract.
+    let record = unsafe { read_trace_line_n(line_pointer, line_len) }?;
+    let _ = engine.push_trace(record.to_core()?)?;
+    let state = PqverifyTraceState::from_engine(engine);
+    // SAFETY: state_out is non-null and valid for one state write per contract.
+    unsafe { state_out.write(state) };
+    Ok(())
+}
+
 unsafe fn finish_impl(
     engine_pointer: *mut PqverifyEngine,
     summary_out: *mut PqverifySummary,
@@ -391,12 +444,28 @@ unsafe fn read_trace_line(pointer: *const c_char) -> Result<PqverifyTraceRecord>
     }
     // SAFETY: pointer is non-null and NUL-terminated per the caller contract.
     let text = unsafe { CStr::from_ptr(pointer) };
-    let text = text
-        .to_str()
-        .map_err(|_| Error::invalid_argument(DETAIL_INVALID_TRACE_LINE))?;
-    if text.len() > MAX_TRACE_LINE_BYTES {
+    // SAFETY: pointer is non-null and the CStr scan proved text.len() readable bytes.
+    unsafe { read_trace_line_n(pointer, text.to_bytes().len()) }
+}
+
+unsafe fn read_trace_line_n(
+    pointer: *const c_char,
+    line_len: usize,
+) -> Result<PqverifyTraceRecord> {
+    if line_len > MAX_TRACE_LINE_BYTES {
         return Err(Error::invalid_argument(DETAIL_TRACE_LINE_TOO_LONG));
     }
+    if line_len != 0 && pointer.is_null() {
+        return Err(Error::invalid_argument(DETAIL_NULL_INPUT));
+    }
+    let bytes: &[u8] = if line_len == 0 {
+        &[]
+    } else {
+        // SAFETY: pointer is non-null and valid for line_len bytes per the caller contract.
+        unsafe { slice::from_raw_parts(pointer.cast::<u8>(), line_len) }
+    };
+    let text = core::str::from_utf8(bytes)
+        .map_err(|_| Error::invalid_argument(DETAIL_INVALID_TRACE_LINE))?;
     parse_trace_line(text)
 }
 

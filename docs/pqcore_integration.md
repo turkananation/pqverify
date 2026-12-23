@@ -192,8 +192,9 @@ Limitations recorded honestly:
   with synthetic traces only, not a live simulation dump.
 - The optional ACVP SLH-DSA/LMS adapters were not added because PQVerify has
   no SLH-DSA or LMS implementation to adapt. The optional FFI trace session is
-  now provided by `pqverify_engine_push_trace_record` and
-  `pqverify_engine_push_trace_line`; the ACVP adapters remain open slices.
+  now provided by `pqverify_engine_push_trace_record`,
+  `pqverify_engine_push_trace_line` and the bounded
+  `pqverify_engine_push_trace_line_n`; the ACVP adapters remain open slices.
 - This is cross-implementation evidence, not ACVP, FIPS, or side-channel
   validation.
 

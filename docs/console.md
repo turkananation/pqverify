@@ -116,7 +116,8 @@ The reader thread feeds a bounded ring (`--capacity`, default 256):
 | Entry point | Input |
 | --- | --- |
 | `pqverify_engine_push_trace_record` | One `pqverify_trace_record_t` (stage, sequence, kind, 32-byte digest). |
-| `pqverify_engine_push_trace_line` | One `stage sequence kind digest` line, hexadecimal like a Verilator trace file. |
+| `pqverify_engine_push_trace_line` | One NUL-terminated `stage sequence kind digest` line, hexadecimal like a Verilator trace file. Deprecated: the NUL scan is unbounded. |
+| `pqverify_engine_push_trace_line_n` | The same line with an explicit `line_len`; no NUL terminator is required, the pointer is never read past `line_len`, and lengths above 4096 are rejected before any read. |
 
 Records are consumed in lockstep order: the first of a pair is the golden side,
 the second is the observed side. A completed pair is compared with the same
