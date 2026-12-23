@@ -198,3 +198,49 @@ allowlist had not been updated when `pqverify-cosim` was added.
 - No RTL, FPGA, or silicon is attached, so the Verilator reader is exercised
   with synthetic traces.
 - This is verification tooling, not an ACVP, FIPS, or side-channel claim.
+
+## Example screen
+
+Captured from a 120x40 terminal with the mismatch fixture:
+
+```text
+$ cargo run -q -p pqverify-console -- \
+    --golden testdata/trace/golden.txt \
+    --observed testdata/trace/observed_mismatch.txt
+
+╭STATUS────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│status: MISMATCH  run: FINISHED                                                                                       │
+│sources: golden=eof observed=eof  pairs: 3  matches: 1  mismatches: 2  dropped: 0                                     │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+╭LOCKSTEP────────────────────────────────────────────────────────────────╮╭LATCH───────────────────────────────────────╮
+│#    stage seq       kind     golden    observed  outcome       note    ││pair 1  kind digest                         │
+│0    1     0         1        11111111. 11111111. match                 ││golden   stage=2 seq=1 kind=2               │
+│>1   2     1         2        22222222. aaaaaaaa. mismatch:dige FIRST   ││digest=2222222222222222222222222222222222222│
+│2    3     2         3        33333333. 33333333. mismatch:kind later   ││222222222222222222222222222                 │
+│                                                                        ││observed stage=2 seq=1 kind=2               │
+│                                                                        ││digest=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+│                                                                        ││aaaaaaaaaaaaaaaaaaaaaaaaaaa                 │
+│                                                                        │╰────────────────────────────────────────────╯
+│                                                                        │╭SOURCE HEALTH───────────────────────────────╮
+│                                                                        ││golden records=3 malformed=0 state=eof      │
+│                                                                        ││observed records=3 malformed=0 state=eof    │
+│                                                                        │╰────────────────────────────────────────────╯
+╰────────────────────────────────────────────────────────────────────────╯
+ ACVP │ SUMMARY
+╭ACVP SUMMARY──────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│no ACVP input (pass --acvp FILE)                                                                                      │
+│the tab stays empty rather than guessing a result                                                                     │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+q quit  space pause  s step  f filter  m mismatch  e export  ? help  pgup/pgdn scroll
+```
+
+Pane meanings:
+
+- **STATUS**: run state, per-source EOF, pair/match/mismatch counters.
+- **LOCKSTEP**: every golden/observed pair. The first mismatch is pinned
+  with `>` and `FIRST`; later mismatches are marked `later` and can never
+  replace the latch.
+- **LATCH**: the full first-mismatch record (kind, index, both digests).
+- **SOURCE HEALTH**: records read, malformed lines and source state.
+- **ACVP / SUMMARY tabs**: vector reports and totals; empty without
+  `--acvp`.
