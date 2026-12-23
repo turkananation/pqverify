@@ -2,7 +2,7 @@
 //!
 //! A [`TraceComparator`] consumes lockstep `(expected, observed)` record pairs.
 //! Metadata fields are compared directly and digest fields through
-//! [`subtle::ConstantTimeEq`] via [`pqverify_core::Digest`]. The first mismatch
+//! `subtle::ConstantTimeEq` via [`pqverify_core::Digest`]. The first mismatch
 //! is latched with its pair index and never overwritten, while every observed
 //! record is absorbed into the comparator transcript.
 

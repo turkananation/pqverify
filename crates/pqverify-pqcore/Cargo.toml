@@ -19,14 +19,14 @@ path = "src/lib.rs"
 
 [dependencies]
 pqverify-primitives.workspace = true
-pqcore-hash = { path = "../../../pqcore/crates/core/pqcore-hash" }
-pqcore-math = { path = "../../../pqcore/crates/core/pqcore-math" }
-pqcore-mldsa = { path = "../../../pqcore/crates/algos/pqcore-mldsa" }
-pqcore-mlkem = { path = "../../../pqcore/crates/algos/pqcore-mlkem" }
-pqcore-secret = { path = "../../../pqcore/crates/secret/pqcore-secret" }
-pqcore-slhdsa = { path = "../../../pqcore/crates/algos/pqcore-slhdsa" }
-pqcore-lms = { path = "../../../pqcore/crates/algos/pqcore-lms" }
-pqcore-xmss = { path = "../../../pqcore/crates/algos/pqcore-xmss" }
+pqcore-hash = { version = "=0.1.0", path = "../../../pqcore/crates/core/pqcore-hash" }
+pqcore-math = { version = "=0.1.0", path = "../../../pqcore/crates/core/pqcore-math" }
+pqcore-mldsa = { version = "=0.1.0", path = "../../../pqcore/crates/algos/pqcore-mldsa" }
+pqcore-mlkem = { version = "=0.1.0", path = "../../../pqcore/crates/algos/pqcore-mlkem" }
+pqcore-secret = { version = "=0.1.0", path = "../../../pqcore/crates/secret/pqcore-secret" }
+pqcore-slhdsa = { version = "=0.1.0", path = "../../../pqcore/crates/algos/pqcore-slhdsa" }
+pqcore-lms = { version = "=0.1.0", path = "../../../pqcore/crates/algos/pqcore-lms" }
+pqcore-xmss = { version = "=0.1.0", path = "../../../pqcore/crates/algos/pqcore-xmss" }
 
 [lints]
 workspace = true

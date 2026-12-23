@@ -1,7 +1,9 @@
 # PQCore integration notes
 
-Status: analysis and proposed slices. Nothing here is a validation or
-certification claim, and no registry row changes because of it.
+Status: analysis, proposed slices, and recorded results. The first slices are
+implemented (`pqverify-pqcore`, `pqverify-trace`, `pqverify-cosim`); the result
+sections below record what ran and what remains limited. Nothing here is a
+validation or certification claim, and no registry row changes because of it.
 
 PQCore has advanced past the assumptions this repository was scaffolded on:
 it now exports a 36-function C ABI, ships full ACVP/Wycheproof corpora,

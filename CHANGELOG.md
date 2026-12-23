@@ -4,8 +4,9 @@
 
 ### Added
 
-- Four-crate workspace: `pqverify-primitives`, `pqverify-core`,
-  `pqverify-acvp`, and `pqverify-ffi`.
+- Workspace now has seven crates: `pqverify-primitives`, `pqverify-core`,
+  `pqverify-trace`, `pqverify-acvp`, `pqverify-ffi`, `pqverify-pqcore`, and
+  `pqverify-cosim`.
 - Keccak-f[1600], SHAKE128/256, SHA3-256, ML-KEM and ML-DSA NTT/INTT and
   rejection sampling.
 - Fixed-buffer transcripts, canonical frame headers, constant-time digest

@@ -30,6 +30,7 @@ extern crate std;
 
 pub mod comparison;
 pub mod error;
+pub mod pqtrace;
 pub mod record;
 pub mod sink;
 pub mod transcript;
@@ -38,6 +39,11 @@ pub use comparison::{
     FirstMismatch, MismatchKind, PairOutcome, TraceComparator, TraceSummary, compare_records,
 };
 pub use error::TraceError;
+pub use pqtrace::{
+    CHECKPOINT_KIND, CheckpointEvent, Envelope, Level, MAX_LINE_BYTES, PTRACE_VERSION,
+    PqTraceError, SECRET_FIELD_NAMES, decode_checkpoint, decode_checkpoint_fields, decode_envelope,
+    fields_contain_secret_names, is_secret_field_name,
+};
 pub use pqverify_core::Digest;
 pub use record::{TRACE_DIGEST_BYTES, TRACE_RECORD_BYTES, TraceRecord};
 pub use sink::TraceSink;

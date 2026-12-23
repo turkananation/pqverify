@@ -1,23 +1,18 @@
 # pqverify
 
-Foundry-grade reference primitives and verification orchestration for the
+Reference primitives, trace contracts, and verification orchestration for the
 Yardenah PQ Lab verification stack.
 
 `pqverify` is the golden-model side of post-quantum hardware verification. It
 combines `#![no_std]`, allocation-free, `#![forbid(unsafe_code)]` Rust core
-crates with a host-side `std` ACVP/KAT harness and a C ABI boundary for
-Verilator/cocotb co-simulation.
+crates with host-side `std` ACVP/KAT, co-simulation, and C ABI crates for
+Verilator/cocotb integration and cross-checks against the sibling PQCore
+checkout.
 
-**Packet status:** packets 1–3 are implemented and locally verified:
-
-1. `pqverify-primitives` — Keccak/SHA-3/SHAKE, ML-KEM/ML-DSA NTT/INTT, sampling.
-2. `pqverify-core` — digest, frame codec, chained transcript, trace session.
-3. `pqverify-acvp` + `pqverify-ffi` — bounded ACVP parsing/dispatch/reports,
-   C ABI with opaque engine handles, generated header, examples, testdata, and
-   deterministic parser/FFI fuzz smoke tests.
-
-This is a foundation-level reference and verification harness, **not** a claim
-of full ACVP or FIPS 203/204/205 conformance.
+> **Status: host-side software and synthetic traces only.** No RTL, FPGA, or
+> silicon is attached. Nothing here is a claim of full ACVP or FIPS 203/204/205
+> conformance, and there is no FIPS 140-3/CMVP validation, no side-channel
+> evaluation, and no timing or RTL-equivalence proof.
 
 ## Foundry bottleneck
 
@@ -26,6 +21,18 @@ intermediate states—Keccak lanes, NTT butterflies, sampler accept/reject
 streams, and checkpoint digests—match an auditable fixed-width golden model
 under the same no-allocation, no-panic, constant-time-comparison rules, while
 keeping every proof, ABI struct, and diff small enough to review in one sitting.
+
+## Crates
+
+| Crate | Role | Environment | Unsafe |
+| --- | --- | --- | --- |
+| `pqverify-primitives` | Keccak/SHA-3/SHAKE, ML-KEM/ML-DSA NTT/INTT, sampling, error and secret types | `no_std`, no alloc | forbidden |
+| `pqverify-core` | Digest, frame codec, chained SHA3-256 transcript, trace session and checkpoint comparison | `no_std`, no alloc | forbidden |
+| `pqverify-trace` | Fixed-width trace records, chained transcript, first-mismatch comparator, trace sink | `no_std`, no alloc | forbidden |
+| `pqverify-acvp` | Bounded ACVP/KAT envelope parsing, corpus loading, feature-gated ML-KEM/ML-DSA adapters, dispatch, JSON reports | host `std` | forbidden |
+| `pqverify-ffi` | C ABI v1: opaque engine handles, `#[repr(C)]` checkpoint/summary types, status codes, SHA3-256 | host `std` | isolated in `src/ffi.rs` |
+| `pqverify-pqcore` | Cross-implementation checks against the sibling PQCore checkout (hash, NTT, sampling, ML-KEM, SLH-DSA, XMSS, LMS) | host `std` | forbidden |
+| `pqverify-cosim` | Transport-agnostic trace sources, Verilator trace reader, golden-vs-observed comparison | host `std` | forbidden |
 
 ## Architecture and trust boundaries
 
@@ -64,10 +71,22 @@ Untrusted ACVP/KAT JSON files              Untrusted C/C++/Python pointers
 RTL simulator / FPGA / silicon validation  (outside this proof boundary)
 ```
 
+Two host-side paths sit beside that core:
+
+```text
+pqverify-trace (no_std)  <--  pqverify-cosim (std)
+  records, transcript          trace source, Verilator reader,
+  first-mismatch compare       golden-vs-observed report
+
+pqverify-pqcore (std)  -->  pqverify-primitives
+                      -->  ../../../pqcore (path dependency, never a copy)
+```
+
 Trust-boundary rules:
 
-- `pqverify-primitives` and `pqverify-core` are `#![no_std]`,
-  `#![forbid(unsafe_code)]`, allocation-free, and free of panicking constructs.
+- `pqverify-primitives`, `pqverify-core`, and `pqverify-trace` are
+  `#![no_std]`, `#![forbid(unsafe_code)]`, allocation-free, and free of
+  panicking constructs.
 - `pqverify-acvp` is host-side `std`, forbids `unsafe`, caps vector files at
   1 MiB, strictly validates the shared ACVP envelope, and reports unsupported
   families/operations per case instead of aborting.
@@ -79,7 +98,8 @@ Trust-boundary rules:
 - C status codes map 1:1 to `pqverify_primitives::ErrorCode`; details are
   opaque module-specific tags. Errors are returned as stable `i32` values and
   optionally written to `pqverify_error_t`.
-- All fallible inputs are length- or range-checked and return `Result<T, Error>`.
+- All fallible inputs are length- or range-checked and return
+  `Result<T, Error>`.
 - Digest equality, including the digest leg of checkpoint comparison, routes
   through `subtle::ConstantTimeEq`; stage and sequence remain public metadata.
   The first mismatch is latched with index, kind, and both checkpoints.
@@ -88,7 +108,7 @@ Trust-boundary rules:
 - RTL equivalence, timing equivalence, side-channel resistance, and physical
   silicon behavior remain outside this boundary and require separate evidence.
 
-## Implemented modules (packets 1–3)
+## Modules
 
 ### `pqverify-primitives` (`no_std`, safe, no alloc)
 
@@ -118,6 +138,16 @@ Transcript framing is `SHA3-256(DOMAIN_TAG || previous_chain || canonical_header
 genesis value. The first mismatch is latched and never overwritten, while every
 accepted pair appends the observed checkpoint to the transcript.
 
+### `pqverify-trace` (`no_std`, safe, no alloc)
+
+| Module | Scope |
+| --- | --- |
+| `record` | 39-byte `TraceRecord { stage, sequence, kind, digest }`, canonical big-endian encode/decode |
+| `transcript` | Chained SHA3-256 transcript over records |
+| `comparison` | `TraceComparator`, `FirstMismatch`, `MismatchKind`, summary |
+| `sink` | `TraceSink` trait implemented by transports and captures |
+| `error` | Typed trace errors |
+
 ### `pqverify-acvp` (`std`, `#![forbid(unsafe_code)]`)
 
 | Module | Scope |
@@ -134,8 +164,9 @@ work; ML-KEM/ML-DSA cases report `Unsupported`. SLH-DSA, LMS/XMSS, and FN-DSA
 are parser/dispatch-ready and report typed `Unsupported` until their backends
 land. Hand-selected reference vectors live in `testdata/acvp/` and
 `testdata/kat/`; they are local reference/KAT fixtures, not claimed upstream
-ACVP conformance files. The host parser uses exact-pinned `serde_json 1.0.157`;
-supply-chain policy checks advisories, bans, licenses, and sources.
+ACVP conformance files. The host parser uses exact-pinned
+`serde_json 1.0.157`; supply-chain policy checks advisories, bans, licenses, and
+sources.
 
 ### `pqverify-ffi` (`std`, isolated `unsafe` in `src/ffi.rs`)
 
@@ -151,9 +182,38 @@ The checked-in header `include/pqverify.h` is generated with pinned cbindgen
 verify layout assertions and behavior; the Python ctypes driver under
 `examples/cocotb/` exercises the shared library.
 
+### `pqverify-pqcore` (`std`, safe)
+
+Cross-implementation checks that link the sibling PQCore checkout by path:
+
+| Module | Compared with PQCore |
+| --- | --- |
+| `hash` | SHA3-256, SHAKE128, SHAKE256 |
+| `ntt` | ML-KEM NTT/INTT, ML-DSA NTT/INTT |
+| `sampling` | ML-DSA `RejNTTPoly` |
+| `mlkem` | Deterministic keygen layout, encapsulation KDF, decapsulation, implicit rejection |
+| `slhdsa` | Address encoding |
+| `xmss` | Domain hashing, `base_w`, WOTS+ digits and chain steps |
+| `lms` | Hash over concatenated parts |
+
+Representation differences are compared through checked conversions, never by
+weakening the assertion. This is cross-implementation evidence, not ACVP or
+FIPS validation.
+
+### `pqverify-cosim` (`std`, safe)
+
+| Module | Scope |
+| --- | --- |
+| `source` | `TraceSource` trait and a slice-backed source |
+| `verilator` | `VerilatorTraceReader` for `stage sequence kind digest` hex lines |
+| `session` | `compare_sources` returning the first field mismatch plus length mismatch |
+
+The Verilator reader is exercised with synthetic trace files only; no live
+simulation dump is attached.
+
 ## Claim boundary
 
-This repository claims only the following for packets 1–3:
+This repository claims only the following for the current workspace:
 
 - Reference primitives match included SHA-3/SHAKE known-answer vectors,
   ML-KEM/ML-DSA reference prefixes/suffixes, round-trip identities, and the
@@ -161,6 +221,8 @@ This repository claims only the following for packets 1–3:
 - Core frame codecs honor the canonical layout and payload budget. Transcript
   chaining/reset match independent SHA3-256 vectors. Session tests verify
   first-mismatch capture, transcript coupling, and finished-state guarding.
+- Trace records have byte-level known answers, transcript known answers were
+  computed independently, and the comparator preserves the first mismatch.
 - ACVP parsing rejects malformed envelopes and bounded oversize files with
   typed errors; feature-gated ML-KEM/ML-DSA primitive adapters pass included
   reference vectors and fail negative vectors; unsupported families and
@@ -179,16 +241,20 @@ This repository claims only the following for packets 1–3:
 - `pqverify-primitives` and `pqverify-core` compile for
   `riscv32imac-unknown-none-elf` without `std` or `alloc`, and their release
   `.text` footprints stay within checked budgets.
+- `pqverify-pqcore` agrees with PQCore's public API on the listed hash, NTT,
+  sampling, ML-KEM, SLH-DSA, XMSS, and LMS boundaries. No mismatch is currently
+  recorded.
 
 It does **not** claim:
 
 - Full ML-KEM/ML-DSA/SLH-DSA/LMS/XMSS/FN-DSA key generation, encapsulation,
-  signing, verification, or FIPS 203/204/205 conformance; adapters cover the
-  listed primitive operations only.
+  signing, verification, or FIPS 203/204/205 conformance; the ACVP adapters
+  cover the listed primitive operations only, and PQVerify has no complete
+  KEM or signature implementation.
 - Full NIST ACVP JSON schema coverage, NIST server interoperability, or
   FIPS 140-3/CMVP validation.
 - Adapter backends for SLH-DSA, LMS/XMSS, or FN-DSA; they are intentionally
-  typed `Unsupported` in packet 3.
+  typed `Unsupported` in the ACVP crate.
 - RTL equivalence, cycle/timing equivalence, or post-quantum accelerator
   behavior. The Verilator/cocotb files are compilable integration examples, not
   simulator proof harnesses bound to a specific RTL model.
@@ -203,14 +269,18 @@ It does **not** claim:
 
 ## Verification evidence and build matrix
 
-Local evidence recorded on 2026-12-18 with Rust `1.100.0`, Kani `0.68.0`
-(CBMC `6.11.0`), cbindgen `0.29.4`, and `cargo-deny 0.22.3`:
+The original packet 1–3 evidence was recorded on 2026-12-18 with Rust
+`1.100.0`, Kani `0.68.0` (CBMC `6.11.0`), cbindgen `0.29.4`, and
+`cargo-deny 0.22.3`. The workspace test count below was re-run on 2026-12-22
+after the trace, co-simulation, and PQCore cross-check crates landed. Re-run
+the commands to refresh; a passing gate is evidence for that build only, not
+a certification.
 
 | Gate | Command | Result |
 | --- | --- | --- |
 | Formatting | `cargo fmt --all -- --check` | pass |
 | Lints | `cargo clippy --workspace --all-targets --locked -- -D warnings` | pass |
-| Tests | `cargo test --workspace --all-targets --locked` | 70 passed (31 primitives + 19 core + 14 ACVP + 6 FFI) |
+| Tests | `cargo test --workspace --all-targets --locked` | 114 passed, 0 failed: primitives 31, core 19, trace 13, ACVP 14, FFI 6, PQCore cross-check 23, co-sim 8 |
 | Doc tests | `cargo test --workspace --doc --locked` | pass (0 doc tests) |
 | ACVP feature matrix | default, `--no-default-features`, `ml-kem-adapter` only, `ml-dsa-adapter` only | pass |
 | Docs | `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked` | pass |
@@ -218,98 +288,46 @@ Local evidence recorded on 2026-12-18 with Rust `1.100.0`, Kani `0.68.0`
 | No allocation | `scripts/check-no-alloc.sh` | pass: host crates allowlisted, logic crates `no_std`, no explicit `alloc` |
 | No unsafe | `scripts/check-unsafe.sh` | pass: forbid in logic crates; `pqverify-ffi/src/ffi.rs` documented boundary |
 | Source hygiene | `scripts/check-hygiene.sh` | pass: no panic constructs or lint suppressions |
-| Size budget | `scripts/check-size.sh` | pass: primitives 12,090 B / 16,384 B; core 2,079 B / 8,192 B |
+| Size budget | `scripts/check-size.sh` | last recorded pass: primitives 12,090 B / 16,384 B; core 2,079 B / 8,192 B |
 | C header contract | `scripts/check-headers.sh` | pass: cbindgen diff, C11 smoke syntax, C++17 harness syntax |
 | FFI smoke | `scripts/check-ffi-smoke.sh` | pass: C link/run, C++ link/run, Python ctypes self-test |
 | Deterministic fuzz smoke | `cargo test -p pqverify-acvp -p pqverify-ffi --test fuzz_smoke --locked` | pass: 4 tests |
 | Fuzz target check | `cargo check --manifest-path fuzz/Cargo.toml --locked` | pass: `acvp_json`, `ffi_buffers` compile against `libfuzzer-sys 0.4.13` |
 | Supply chain | `cargo-deny 0.22.3 check` | advisories, bans, licenses, sources ok |
-| Kani gate (primitives) | `cargo kani -p pqverify-primitives` | 5/5 harnesses successful |
-| Kani gate (core) | `cargo kani -p pqverify-core` | 6/6 harnesses successful |
+| Kani gate (primitives) | `cargo kani -p pqverify-primitives` | last recorded: 5/5 harnesses successful |
+| Kani gate (core) | `cargo kani -p pqverify-core` | last recorded: 6/6 harnesses successful |
 
 The cargo-fuzz targets in `fuzz/fuzz_targets/` compile-check on stable Rust and
 are provided for optional longer fuzzing sessions; the blocking local/CI smoke
 gate is the deterministic Rust suite above, which requires no `libfuzzer-sys`
 dependency at test time.
 
-### Kani harness matrix
+The Kani harness matrix and the properties each harness proves are listed in
+[`docs/kani-matrix.md`](docs/kani-matrix.md).
 
-`crates/pqverify-primitives/kani/proofs.rs`:
-
-1. `keccak_round_never_panics`: one Keccak-f round over symbolic 25-lane state and
-   symbolic valid round index; all 25-lane loop bounds unwind cleanly.
-2. `mlkem_butterfly_stays_canonical`: canonical ML-KEM butterfly inputs stay in
-   `[0, 3329)` with no arithmetic overflow.
-3. `mldsa_butterfly_stays_canonical`: canonical ML-DSA butterfly inputs stay in
-   `[0, 8_380_417)` with no arithmetic overflow.
-4. `mlkem_sampler_accepts_only_reduced_candidates`: every accepted candidate from
-   arbitrary 3-byte chunks is below 3329.
-5. `mldsa_sampler_accepts_only_reduced_candidates`: every accepted candidate from
-   arbitrary 3-byte chunks is below 8_380_417 (with the top bit masked).
-
-`crates/pqverify-core/kani/proofs.rs`:
-
-1. `frame_header_codec_is_canonical`: arbitrary 12-byte input decodes only if it
-   is canonical, and every valid symbolic header round-trips through
-   `encode`/`decode`.
-2. `digest_ct_eq_matches_byte_equality`: `Digest::ct_eq` matches bytewise
-   equality for arbitrary 32-byte digests.
-3. `checkpoint_classification_is_exact`: symbolic stage, sequence, and digest
-   pairs classify as `Stage`, `Sequence`, `Digest`, or match with the documented
-   precedence.
-4. `mismatch_latch_preserves_first_mismatch`: the first latched mismatch index,
-   kind, and checkpoint pair are unchanged by later observations.
-5. `session_rejects_push_after_finish`: after `finish`, `push` and a repeated
-   `finish` return `InvalidState` and the pair count remains unchanged.
-6. `transcript_rejects_oversize_payload_without_mutation`: an oversized payload
-   returns `InvalidArgument` and leaves digest and frame count unchanged.
-
-The same gates run as blocking CI jobs in `.github/workflows/ci.yml`; the
-mandatory Kani job runs both packages and is not marked continue-on-error.
-Packet 3 adds no new Kani harnesses; host parser/FFI boundaries use typed error
-tests, ABI static assertions, C/C++/Python smoke, and deterministic fuzz smoke.
-
-## Layout
+## Repository layout
 
 ```text
 pqverify/
-├── crates/pqverify-core/
-│   ├── REVIEW.md
-│   ├── kani/proofs.rs
-│   ├── src/{lib,digest,frame,transcript,session}.rs
-│   └── tests/trace_divergence.rs
-├── crates/pqverify-primitives/
-│   ├── REVIEW.md
-│   ├── kani/proofs.rs
-│   └── src/
-│       ├── error.rs
-│       ├── secret.rs
-│       ├── keccak/{f1600,sponge,mod}.rs
-│       ├── ntt/{ml_kem,ml_dsa,tables,util,mod}.rs
-│       └── sampling/{ml_kem,ml_dsa,mod}.rs
-├── crates/pqverify-acvp/
-│   ├── REVIEW.md
-│   ├── src/{lib,error,schema,corpus,hex,report,runner}.rs
-│   ├── src/adapters/{mod,ml_kem,ml_dsa}.rs
-│   └── tests/{acvp_parser,fuzz_smoke}.rs
-├── crates/pqverify-ffi/
-│   ├── REVIEW.md
-│   ├── src/{lib,error,types,engine,ffi}.rs
-│   └── tests/{ffi_roundtrip,fuzz_smoke}.rs
-├── include/pqverify.h
-├── examples/cocotb/pqverify_driver.py
-├── examples/verilator/pqverify_tb.cpp
-├── testdata/acvp/*.json
-├── testdata/acvp/negative/*.json
-├── testdata/kat/sha3_256.json
+├── crates/
+│   ├── pqverify-primitives/    no_std reference primitives (Kani harnesses)
+│   ├── pqverify-core/          no_std golden-model core (Kani harnesses)
+│   ├── pqverify-trace/         no_std trace contract
+│   ├── pqverify-acvp/          host ACVP/KAT parsing and dispatch
+│   ├── pqverify-ffi/           C ABI
+│   ├── pqverify-pqcore/        cross-checks against ../../../pqcore
+│   └── pqverify-cosim/         host co-simulation trace readers
+├── include/pqverify.h          generated C header
+├── examples/cocotb/            Python ctypes driver
+├── examples/verilator/         C++ testbench example
+├── testdata/{acvp,kat}/        local reference vectors with provenance
 ├── tests/ffi_header_smoke.c
-├── fuzz/fuzz_targets/{acvp_json,ffi_buffers}.rs
-├── scripts/{check-no-alloc,check-unsafe,check-hygiene,check-size,check-headers,check-ffi-smoke,install-kani}.sh
+├── fuzz/fuzz_targets/          optional cargo-fuzz targets
+├── docs/                       assurance, PQCore integration, Kani matrix,
+│                               review checklist, index
+├── scripts/                    local and CI verification gates
 ├── .github/workflows/ci.yml
-├── cbindgen.toml
-├── deny.toml
-├── rust-toolchain.toml
-└── README.md
+└── Cargo.toml / Cargo.lock / rust-toolchain.toml
 ```
 
 ## Local verification
@@ -339,10 +357,21 @@ env -u RUSTC_WRAPPER cargo kani -p pqverify-primitives
 env -u RUSTC_WRAPPER cargo kani -p pqverify-core
 ```
 
+`pqverify-pqcore` needs the sibling PQCore checkout at `../../../pqcore`.
 `scripts/check-headers.sh` and `scripts/check-ffi-smoke.sh` require cbindgen
 `0.29.4` in `PATH`, plus `cc`, `c++`, and `python3`. `env -u RUSTC_WRAPPER`
 avoids wrapper incompatibilities with `kani-compiler` (for example when
 `sccache` is enabled locally); CI does not set a wrapper.
+
+## Documentation
+
+| Document | What it covers |
+| --- | --- |
+| [docs/assurance.md](docs/assurance.md) | Assurance basis, standards cited, claim limits |
+| [docs/pqcore_integration.md](docs/pqcore_integration.md) | PQCore cross-checks and trace/co-sim work with recorded results |
+| [docs/kani-matrix.md](docs/kani-matrix.md) | Kani harness inventory and proved properties |
+| [docs/review-checklist.md](docs/review-checklist.md) | Per-crate and per-change review checklist |
+| [docs/README.md](docs/README.md) | Documentation index |
 
 ## License
 
