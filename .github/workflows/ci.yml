@@ -30,6 +30,7 @@ jobs:
           root="$(dirname "$GITHUB_WORKSPACE")"
           git clone https://github.com/turkananation/pqcore.git "$root/pqcore"
           git -C "$root/pqcore" checkout --detach d398a59ba7180e3f9c5e75a85ad9893e2c2fc75a
+          scripts/fetch-pqcore-vectors.sh
 
       - name: Install pinned toolchain and target
         run: rustup show
