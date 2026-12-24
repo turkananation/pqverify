@@ -29,7 +29,7 @@ jobs:
         run: |
           root="$(dirname "$GITHUB_WORKSPACE")"
           git clone https://github.com/turkananation/pqcore.git "$root/pqcore"
-          git -C "$root/pqcore" checkout --detach 61abde916d6c37750e78df271d414deb26e88c3e
+          git -C "$root/pqcore" checkout --detach d398a59ba7180e3f9c5e75a85ad9893e2c2fc75a
 
       - name: Install pinned toolchain and target
         run: rustup show
@@ -97,7 +97,7 @@ jobs:
         run: |
           root="$(dirname "$GITHUB_WORKSPACE")"
           git clone https://github.com/turkananation/pqcore.git "$root/pqcore"
-          git -C "$root/pqcore" checkout --detach 61abde916d6c37750e78df271d414deb26e88c3e
+          git -C "$root/pqcore" checkout --detach d398a59ba7180e3f9c5e75a85ad9893e2c2fc75a
 
       - name: Install pinned Rust toolchain
         run: rustup show
@@ -124,7 +124,7 @@ jobs:
         run: |
           root="$(dirname "$GITHUB_WORKSPACE")"
           git clone https://github.com/turkananation/pqcore.git "$root/pqcore"
-          git -C "$root/pqcore" checkout --detach 61abde916d6c37750e78df271d414deb26e88c3e
+          git -C "$root/pqcore" checkout --detach d398a59ba7180e3f9c5e75a85ad9893e2c2fc75a
 
       - name: Install pinned Rust toolchain
         run: rustup show
@@ -151,7 +151,7 @@ jobs:
         run: |
           root="$(dirname "$GITHUB_WORKSPACE")"
           git clone https://github.com/turkananation/pqcore.git "$root/pqcore"
-          git -C "$root/pqcore" checkout --detach 61abde916d6c37750e78df271d414deb26e88c3e
+          git -C "$root/pqcore" checkout --detach d398a59ba7180e3f9c5e75a85ad9893e2c2fc75a
 
       - name: Install pinned Rust toolchain
         run: rustup show
